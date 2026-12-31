@@ -2,9 +2,9 @@
 
 一款面向 Android 的中英文输入法，支持雾凇全拼、英文 QWERTY 和 TinyASR 本地听写。导入所需资源后，可以断网打字和听写。无需账号，应用没有联网权限，资源下载交给系统浏览器。
 
-**[下载 Android 测试版 APK](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/download/v0.1.3/Qingyu-0.1.3-arm64.apk)**　v0.1.3 · Android 10+ · ARM64 · 约 10 MiB
+**[查看 Android 测试版发布状态](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases)**　v0.1.3 · Android 10+ · ARM64 · 约 10 MiB
 
-[发布说明](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/tag/v0.1.3) · [安装与更新](#安装与更新) · [第一次使用](#第一次使用) · [自行构建](#构建) · [验证记录](VALIDATION.md) · [许可](#许可与分发)
+[安装与更新](#安装与更新) · [第一次使用](#第一次使用) · [自行构建](#构建) · [验证记录](VALIDATION.md) · [许可](#许可与分发)
 
 | 中文候选 | 深色键盘 | 颜文字 |
 | --- | --- | --- |
@@ -16,7 +16,7 @@
 
 ## 安装与更新
 
-从 [GitHub Release](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/tag/v0.1.3) 的 Assets 选择 `Qingyu-0.1.3-arm64.apk`，在 Android 手机上打开安装。APK 不含雾凇词库和语音模型，安装后可按需导入。
+在 [Releases](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases) 查找 v0.1.3。若 Assets 中已有 `Qingyu-0.1.3-arm64.apk`，请下载到 Android 手机上安装。若尚未发布，可按下方说明自行构建。APK 不含雾凇词库和语音模型，安装后可按需导入。
 
 - **从旧版更新**　0.1.3 使用本地 Android 测试证书签名，应用已关闭调试。使用同一签名的旧测试版通常可以直接覆盖安装，无需重新导入资源。已安装原版 0.1.3 的用户无需更新。
 - **签名冲突**　自行构建的 APK 可能使用不同证书。如果系统拒绝覆盖安装，请先保留原应用，避免丢失个人词库和置顶内容。
@@ -25,7 +25,7 @@
 <details>
 <summary>校验 APK 文件和签名</summary>
 
-[下载 SHA256SUMS.txt](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/download/v0.1.3/SHA256SUMS.txt)，放在 APK 同一目录。在 Linux 下执行 `sha256sum -c SHA256SUMS.txt`。如已安装 Android Build Tools，还可运行 `apksigner verify --print-certs Qingyu-0.1.3-arm64.apk` 核对签名证书。
+在 Linux 下执行 `sha256sum Qingyu-0.1.3-arm64.apk`，将结果与下表中的原版测试包校验值比对。如已安装 Android Build Tools，还可运行 `apksigner verify --print-certs Qingyu-0.1.3-arm64.apk` 核对签名证书。
 
 | 项目 | SHA-256 |
 | --- | --- |
