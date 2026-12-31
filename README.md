@@ -2,19 +2,41 @@
 
 一款面向 Android 的中英文输入法，支持雾凇全拼、英文 QWERTY 和 TinyASR 本地听写。导入所需资源后，可以断网打字和听写。无需账号，应用没有联网权限，资源下载交给系统浏览器。
 
-**0.1.3 测试版 · Android 10+ · ARM64**　[构建](#构建) · [使用](#第一次使用) · [验证记录](VALIDATION.md) · [许可](#许可与分发)
+**[下载 Android 测试版 APK](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/download/v0.1.3/Qingyu-0.1.3-arm64.apk)**　v0.1.3 · Android 10+ · ARM64 · 约 10 MiB
+
+[发布说明](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/tag/v0.1.3) · [安装与更新](#安装与更新) · [第一次使用](#第一次使用) · [自行构建](#构建) · [验证记录](VALIDATION.md) · [许可](#许可与分发)
 
 | 中文候选 | 深色键盘 | 颜文字 |
 | --- | --- | --- |
 | ![雾凇拼音候选](docs/images/zh-candidates.png) | ![键盘深色主题](docs/images/dark.png) | ![颜文字面板](docs/images/kaomoji.png) |
 
-上图由 Android 原生控件在 Robolectric 中渲染。仓库仅提供源码及构建资源，未附 APK、词库或模型权重。请先按下方步骤构建，保留原输入法以便切换。真机兼容性与听写准确率仍待验证。
+上图由 Android 原生控件在 Robolectric 中渲染。真机兼容性与听写准确率仍待验证，建议先保留现有输入法。
 
 > **剪贴板隐私**　自动记录默认开启。青屿作为默认输入法且服务运行时，即使收起键盘也可能记录复制的文字。普通历史仅在内存中保留 20 条，置顶内容和常用语以明文保存在应用私有目录。可在设置中关闭「自动记录剪贴板」。请勿置顶口令。
 
+## 安装与更新
+
+从 [GitHub Release](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/tag/v0.1.3) 的 Assets 选择 `Qingyu-0.1.3-arm64.apk`，在 Android 手机上打开安装。APK 不含雾凇词库和语音模型，安装后可按需导入。
+
+- **从旧版更新**　0.1.3 使用本地 Android 测试证书签名，应用已关闭调试。使用同一签名的旧测试版通常可以直接覆盖安装，无需重新导入资源。已安装原版 0.1.3 的用户无需更新。
+- **签名冲突**　自行构建的 APK 可能使用不同证书。如果系统拒绝覆盖安装，请先保留原应用，避免丢失个人词库和置顶内容。
+- **自行构建**　按[构建说明](#构建)操作，安装输出目录中的 `app/build/outputs/apk/pilot/app-pilot.apk`。
+
+<details>
+<summary>校验 APK 文件和签名</summary>
+
+[下载 SHA256SUMS.txt](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/download/v0.1.3/SHA256SUMS.txt)，放在 APK 同一目录。在 Linux 下执行 `sha256sum -c SHA256SUMS.txt`。如已安装 Android Build Tools，还可运行 `apksigner verify --print-certs Qingyu-0.1.3-arm64.apk` 核对签名证书。
+
+| 项目 | SHA-256 |
+| --- | --- |
+| APK 文件 | `76486523b273a7ffbbadaaf6514f23c25b2338b69cdd2bacea4e46bcdcc0de77` |
+| 签名证书 | `088ac188f2b0900a64ff2a813bb1c28f15da0c7901ac41382b1590160309721c` |
+
+</details>
+
 ## 第一次使用
 
-1. 安装自行构建的 `app/build/outputs/apk/pilot/app-pilot.apk`，打开「青屿输入法」。
+1. 打开「青屿输入法」。如果只需要英文和数字，可直接跳到第 5 步。
 2. 点「下载 雾凇拼音」让外部浏览器下载 [雾凇官方 ZIP](https://codeload.github.com/iDvel/rime-ice/zip/1b6b7d8f02889df9a7fb17e6597bcb4b3835c8f9)。不要解压、重打包或改用 master 版本。若 GitHub 访问受限，可在电脑上下载后传到手机。
 3. 点「导入文件」选原 ZIP，等待出现「雾凇拼音已部署」。初次需要编译词表，请留出约 500 MB 可用空间，保持设置页打开。未导入时可以输入英文、数字和标点。
 4. 如需听写，在设置页下载并直接导入 [TinyASR 官方模型](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models) 中的语音检测文件 `silero_vad.onnx.gz`，再按需导入中文 `zh.tzf.gz` 或英文 `en-ru-uk.tzf.gz`，无需解压。仅在准备听写时授权麦克风。
@@ -60,7 +82,20 @@ rustup target add aarch64-linux-android
 
 首次构建需要联网获取工具依赖和固定校验的同文发布包。tools/native.sh 只提取 librime_jni.so，不提取其词库及其他 APK 资源。TinyASR 的 Rust 源文件、C 头和许可按固定提交保留在 third_party/tinyasr。输出在 app/build/outputs/apk/pilot/。自行构建的签名不同，不能直接覆盖其他密钥签名的版本。不要在未备份个人数据的情况下卸载重装。
 
-tools/voicepack.py 接受含三个上游原始压缩文件的目录和输出文件名。程序内置的整包校验值与脚本按固定顺序生成的 ZIP对应。单独导入 .gz 不受 ZIP 元数据差异影响。
+tools/voicepack.py 接受含三个上游原始压缩文件的目录和输出文件名。程序内置的整包校验值与脚本按固定顺序生成的 ZIP 对应。单独导入 .gz 不受 ZIP 元数据差异影响。
+
+### 原生组件对应源码
+
+v0.1.3 安装包使用 [Trime v3.3.13 的 ARM64 发布文件](https://github.com/osfans/trime/releases/tag/v3.3.13)内未经修改的 `librime_jni.so`。[提取脚本](tools/native.sh)校验 APK 和动态库的 SHA-256。[Trime JNI 源码和 CMake 构建配置](https://github.com/osfans/trime/tree/b5cad1a49095a3652e9188982de400ca3a653f37/app/src/main/jni)位于提交 `b5cad1a49095a3652e9188982de400ca3a653f37`。如需取得与安装包对应的原生源码，在独立目录执行以下命令。
+
+```sh
+git clone --no-checkout https://github.com/osfans/trime.git trime-v3.3.13
+cd trime-v3.3.13
+git checkout --detach b5cad1a49095a3652e9188982de400ca3a653f37
+git submodule update --init --recursive -- app/src/main/jni
+```
+
+该提交在 [Git 子模块](https://github.com/osfans/trime/blob/b5cad1a49095a3652e9188982de400ca3a653f37/.gitmodules)中固定了 librime、Lua、octagram、predict 和 Snappy 等组件的版本。[Boost 构建脚本](https://github.com/osfans/trime/blob/b5cad1a49095a3652e9188982de400ca3a653f37/app/src/main/jni/cmake/Boost.cmake)指定了 [Boost 1.92.0 源码包](https://github.com/boostorg/boost/releases/download/boost-1.92.0/boost-1.92.0-cmake.tar.xz)及校验值。青屿自己的 [JNI 桥](app/src/main/cpp)和 [TinyASR 源码](third_party/tinyasr)随本仓库提供。
 
 ## 测试边界
 
