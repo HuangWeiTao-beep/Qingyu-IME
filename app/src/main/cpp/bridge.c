@@ -1,0 +1,79 @@
+#include <jni.h>
+#include <string.h>
+#include "rime_api.h"
+// Only the single engine worker calls this API. Keep Java text in ordinary UTF-8.
+static RimeApi *api;
+static RimeSessionId sid;
+static int running;
+static int configured;
+static const char *modules[]={"default","lua",NULL};
+#define FN(n) Java_org_qingyu_ime_Rime_##n
+static void put(JNIEnv *e,jobjectArray a,int i,const char *s) {
+    if (!s) return;
+    jsize n=(jsize)strlen(s);
+    jbyteArray bytes=(*e)->NewByteArray(e,n);
+    if (!bytes) return;
+    (*e)->SetByteArrayRegion(e,bytes,0,n,(const jbyte*)s);
+    (*e)->SetObjectArrayElement(e,a,i,bytes);
+    (*e)->DeleteLocalRef(e,bytes);
+}
+JNIEXPORT void JNICALL FN(close)(JNIEnv *e,jobject thiz){
+    if (sid) api->destroy_session(sid);
+    sid=0;
+    if(running) api->finalize();
+    running=0;
+}
+JNIEXPORT jboolean JNICALL FN(open)(JNIEnv *e,jobject thiz,jstring src,jstring data,jboolean deploy){
+    if (running) FN(close)(e,thiz);
+    api=rime_get_api();
+    RIME_STRUCT(RimeTraits,t);
+    t.shared_data_dir=(*e)->GetStringUTFChars(e,src,NULL);
+    t.user_data_dir=(*e)->GetStringUTFChars(e,data,NULL);
+    t.app_name="rime.qingyu"; t.modules=modules; t.min_log_level=3; t.log_dir="";
+    if(!configured){api->setup(&t);configured=1;}
+    api->initialize(&t);
+    running=1;
+    (*e)->ReleaseStringUTFChars(e,src,t.shared_data_dir);
+    (*e)->ReleaseStringUTFChars(e,data,t.user_data_dir);
+    if(!api->find_module("lua"))return JNI_FALSE;
+    if(deploy){api->start_maintenance(True);api->join_maintenance_thread();}
+    return JNI_TRUE;
+}
+JNIEXPORT jboolean JNICALL FN(reset)(JNIEnv *e,jobject thiz,jboolean active){
+    if(sid)api->destroy_session(sid);
+    sid=0;
+    if(!active||!running)return JNI_FALSE;
+    sid=api->create_session();
+    if(!sid||!api->select_schema(sid,"rime_ice"))return JNI_FALSE;
+    api->set_option(sid,"ascii_mode",False);
+    return JNI_TRUE;
+}
+// Positive = X11 keysym, -1 = select, -2 = clear, -3 = refresh, -4 = commit current.
+JNIEXPORT jobjectArray JNICALL FN(step)(JNIEnv *e,jobject thiz,jint key,jint index,jint limit){
+    if(!sid||index<0||limit<0||limit>80)return NULL;
+    if(key>0) api->process_key(sid,key,0);
+    else if(key==-1)api->select_candidate(sid,index);
+    else if(key==-2)api->clear_composition(sid);
+    else if(key==-4)api->commit_composition(sid);
+    jobjectArray result=(*e)->NewObjectArray(e,limit+3,(*e)->FindClass(e,"[B"),NULL);
+    RIME_STRUCT(RimeCommit,c);
+    if(api->get_commit(sid,&c)){put(e,result,0,c.text);api->free_commit(&c);}
+    put(e,result,1,api->get_input(sid));
+    RIME_STRUCT(RimeContext,ctx);
+    if(api->get_context(sid,&ctx)){
+        put(e,result,2,ctx.composition.preedit);
+        api->free_context(&ctx);
+    }
+    RimeCandidateListIterator it={0};
+    if(limit && api->candidate_list_begin(sid,&it)){
+        for(int i=0;i<limit && api->candidate_list_next(&it);i++)
+            put(e,result,i+3,it.candidate.text);
+        api->candidate_list_end(&it);
+    }
+    return result;
+}
+// ART looks up JNI_OnLoad through the dependency tree. Do not run the host
+// application's loader, which resolves Java classes absent from this front end.
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm,void *reserved){
+    return JNI_VERSION_1_6;
+}

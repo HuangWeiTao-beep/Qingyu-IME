@@ -1,0 +1,23 @@
+青屿输入法 0.1.3 · 测试构建
+
+Android 前端为独立 Kotlin View 实现，图标由本项目的 V4 矢量路径转换。表情面板包含 Noto Color Emoji 2.051 的精简字形，许可见 Emoji-OFL.txt。没有随包发布雾凇词表或任何模型权重。
+
+中文引擎复用 Trime v3.3.13（GPL-3.0-or-later）arm64-v8a 发布包中的原始 librime_jni.so，通过 librime 的 C 接口调用。未使用同文的界面或词表。对应构建源码和子模块版本见
+https://github.com/osfans/trime/tree/v3.3.13/app/src/main/jni
+https://github.com/osfans/trime/blob/v3.3.13/.gitmodules
+librime 56737cd29a4d393a104a2098ece3697aa2810465
+librime-lua 6da5d6cedb853380ed1b5b9b6979cb1a9c028353
+librime-octagram bd12863f45fbbd5c7db06d5ec8be8987b10253bf
+librime-predict 67c2881914a0242fc14ec7d6877782771b75800c
+另含 Boost、Snappy、Lua、LevelDB、glog、yaml-cpp、marisa、OpenCC 等传递组件。各组件条款另列。仅显式加载 default 和 lua 模块。
+
+语音推理 TinyASR，Apache-2.0
+https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+独立下载的 TinyASR 模型来自 TelegramMessenger，Apache-2.0。Silero VAD，MIT。
+https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239
+训练来源标注 YODAS v3，ESPnet，CC BY 3.0。详情见上游模型卡。
+Kotlin 2.0.21，JetBrains，Apache-2.0。Rust 1.96.0 标准库的声明另附。
+
+默认全拼方案由使用者从上游自行导入
+https://github.com/iDvel/rime-ice/tree/1b6b7d8f02889df9a7fb17e6597bcb4b3835c8f9
+请保留各项目的版权和许可证。自有代码采用 GPL-3.0-only。若分发包含第三方组件的安装包，须复核传递许可并按要求提供对应源码及构建材料。
