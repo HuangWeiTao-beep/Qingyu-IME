@@ -57,8 +57,9 @@
 
 ## 技术取舍
 
-- 独立 Kotlin InputMethodService 与原生 View，复用 V4 的图标矢量和键位比例。键盘运行在系统输入区，宿主的正文、标题、壁纸、状态栏和底部导航由其他应用或系统控制。无 WebView、广告、账号、分析 SDK 或 INTERNET 权限。下载链接交给外部浏览器。
-- Board.kt 与 Face.kt 负责绘制和手势，Keyboard.kt 负责焦点、输入队列和 InputConnection，Core.kt 包含大小写、滑动、输入类型与剪贴逻辑。数字、密码和禁止个性化学习的字段走保守直输路径，禁用语音、候选、预览和剪贴板。工具栏和拼音候选栏共用同一行，按键之间的绘制留白也接受触摸。Tiles.kt 沿用本项目 V4 选出的表情和符号，表情面板使用 Noto Color Emoji 2.051 的 216 项子集，授权和归属见 Emoji-OFL.txt。字体已经放入 res/font，普通构建不依赖 Python。仅需重新生成字形时，在 Debian 上安装 fonts-noto-color-emoji 2.051-0+deb13u1 和 fontTools 后执行 `python3 tools/emoji_subset.py`。
+- 青屿用 Kotlin 实现 Android 的 `InputMethodService`，用原生 View 绘制键盘。键盘使用矢量图标，按键宽度按比例分配。键盘运行在系统输入区，宿主的正文、标题、壁纸、状态栏和底部导航由其他应用或系统控制。无 WebView、广告、账号、分析 SDK 或 INTERNET 权限。下载链接交给外部浏览器。
+- Board.kt 与 Face.kt 负责绘制和手势，Keyboard.kt 负责焦点、输入队列和 InputConnection，Core.kt 包含大小写、滑动、输入类型与剪贴逻辑。数字、密码和禁止个性化学习的字段走保守直输路径，禁用语音、候选、预览和剪贴板。工具栏和拼音候选栏共用同一行，按键之间的绘制留白也接受触摸。
+- `Tiles.kt` 按类别组织表情和符号。表情面板使用 Noto Color Emoji 2.051 的 216 项子集，授权和归属见 Emoji-OFL.txt。字体已经放入 res/font，普通构建不依赖 Python。仅需重新生成字形时，在 Debian 上安装 fonts-noto-color-emoji 2.051-0+deb13u1 和 fontTools 后执行 `python3 tools/emoji_subset.py`。
 - Data.kt 在串行工作线程上校验资源并部署，从未修改的雾凇全拼配置和词库初始化，default.custom.yaml 只注册 rime_ice。使用用户目录保存学习数据。不同步。没有附带 OpenCC 简繁转换表、万象语法模型。卡在第一次部署时可从设置页重新导入原包。
 - 中文引擎借用 Trime v3.3.13 的原始 ARM64 原生组件，直接通过固定版本的 librime C API 调用。没有 fork 同文前端。JNI_OnLoad 由本项目单独提供，避免解析同文的 Java 类。正式分发前应改为可审计的独立源码构建并复核传递许可。
 - Voice.kt 从前台输入法采集 16 kHz 单声道 PCM，限制未确认音频积压。通过 Android Messenger 送到私有 :voice 进程，TinyASR 的加载、推理、释放均在后台线程执行。只加载一种语言。仅使用官方流式 push/finish 输出，未增加额外润色或整段二次推理。
