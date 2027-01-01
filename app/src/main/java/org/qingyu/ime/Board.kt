@@ -19,7 +19,19 @@ import kotlin.math.*
 class Board(val ime:Keyboard){
     private val metrics get()=ime.resources.displayMetrics
     private fun dp(n:Int)=(n*metrics.density).roundToInt()
-    val root=FrameLayout(ime)
+    val root=object:FrameLayout(ime){
+        override fun dispatchTouchEvent(event:MotionEvent):Boolean{
+            if(event.actionMasked==MotionEvent.ACTION_DOWN||event.actionMasked==MotionEvent.ACTION_POINTER_DOWN){
+                if(ime.prefs.getBoolean("buzz",true))performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                if(ime.prefs.getBoolean("sound",false)){
+                    val audio=ime.getSystemService(android.media.AudioManager::class.java)
+                    if(audio.ringerMode==android.media.AudioManager.RINGER_MODE_NORMAL)
+                        audio.playSoundEffect(android.media.AudioManager.FX_KEYPRESS_STANDARD,ime.prefs.getInt("volume",25)/100f)
+                }
+            }
+            return super.dispatchTouchEvent(event)
+        }
+    }
     private val box=LinearLayout(ime).apply{orientation=1}
     private val tip=Face(ime).apply{gravity=Gravity.CENTER;preview=true;includeFontPadding=false;elevation=dp(7).toFloat();visibility=View.GONE}
     private var h=dp(316)
@@ -54,10 +66,11 @@ class Board(val ime:Keyboard){
     private val keys get()=ime.mode=="keys" || ime.mode=="numbers"
     private fun face(color:Int):LayerDrawable{
         val depth=max(1,u(.36f))
+        val radius=ime.prefs.getInt("radius",8).coerceIn(0,16)
         // Inset the painted key only. The full cell belongs to the touch target.
         val x=u(.43f)
         val y=u(.54f)
-        return LayerDrawable(arrayOf(round(shade,7),round(color,7))).apply{
+        return LayerDrawable(arrayOf(round(shade,radius),round(color,radius))).apply{
             setLayerInset(0,x,y+depth,x,y);setLayerInset(1,x,y,x,y+depth)
         }
     }
@@ -107,7 +120,7 @@ class Board(val ime:Keyboard){
         if(w!=5f && ime.mode!="candidates" && ime.mode!="symbols" && ime.mode!="emoji" && ime.mode!="kaomoji")icon(v,s)
         if(s=="‹" && ime.mode in listOf("candidates","symbols"))icon(v,s)
         if(s=="‹" && hint==s)v.contentDescription="返回"
-        v.setOnClickListener{go()}
+        v.isSoundEffectsEnabled=false;v.setOnClickListener{go()}
         add(v,w,if(keys && gap==2)0 else dp(gap));return v
     }
     private fun palette(){
@@ -136,6 +149,8 @@ class Board(val ime:Keyboard){
         palette()
         val ratio=.82f
         h=min(dp(336),min((metrics.widthPixels*ratio).toInt(),(metrics.heightPixels*.52f).toInt())).coerceAtLeast(dp(176))
+        val scale=ime.prefs.getInt("size",100).coerceIn(80,120)
+        if(scale!=100)h=(h*scale/100).coerceIn(dp(166),max(dp(166),(metrics.heightPixels*.57f).toInt()))
         val field=ime.draftField
         val floatingHeight=if(field==null)0 else min(dp(170),(metrics.heightPixels*.31f).toInt())
         val gap=if(field==null)0 else dp(if(small)6 else 12)
@@ -217,7 +232,7 @@ class Board(val ime:Keyboard){
         field.requestFocus()
     }
     private fun preview(v:View,s:String,choice:Int=0){
-        if(ime.secure)return
+        if(ime.secure || !ime.prefs.getBoolean("preview",true))return
         val bounds=android.graphics.Rect(0,0,v.width,v.height)
         root.offsetDescendantRectToMyCoords(v,bounds)
         val p=tip.layoutParams as FrameLayout.LayoutParams
@@ -240,7 +255,7 @@ class Board(val ime:Keyboard){
         var gesture=Gesture(dp(18).toFloat())
         fun end(){repeat?.let{mainThread.removeCallbacks(it)};repeat=null;tip.visibility=View.GONE;v.alpha=1f}
         fun move(px:Float,py:Float){
-            if(alt==null || repeated)return
+            if(alt==null || repeated || !ime.prefs.getBoolean("swipe",true))return
             val now=gesture.choice(px-x,y-py)
             if(now==last)return
             last=now
@@ -262,7 +277,7 @@ class Board(val ime:Keyboard){
                     gesture=Gesture(dp(18).toFloat())
                     if(arrow)v.performClick()
                     if(alt!=null)preview(v,(v as TextView).text.toString())
-                    if(hold!=null){
+                    if(hold!=null && (!space || ime.prefs.getBoolean("repeat",true))){
                         repeat=object:Runnable{
                             override fun run(){
                                 if(!v.isAttachedToWindow || repeat!==this)return
@@ -277,7 +292,7 @@ class Board(val ime:Keyboard){
                         // Fast swipes can cross the threshold between two dispatched frames.
                         for(i in 0 until e.historySize)move(e.getHistoricalX(i),e.getHistoricalY(i))
                         move(e.x,e.y)
-                    }else if(space && !ime.secure && (sliding || (!repeated && abs(e.x-x)>=dp(12) && abs(e.x-x)>abs(e.y-y)))){
+                    }else if(space && ime.prefs.getBoolean("slide",true) && !ime.secure && (sliding || (!repeated && abs(e.x-x)>=dp(12) && abs(e.x-x)>abs(e.y-y)))){
                         if(!sliding){end();repeated=true;sliding=true}
                         val step=dp(10).coerceAtLeast(1)
                         val steps=((e.x-x)/step).toInt().coerceIn(-24,24)
@@ -302,7 +317,7 @@ class Board(val ime:Keyboard){
         val v=label(s,if(ime.mode=="numbers"||s=="，"||s=="。")19 else 23)
         if(s=="，"||s=="。")v.fontFeatureSettings="palt"
         v.setPadding(0,u(1.3f),0,0);v.background=face(key);v.typeface=Typeface.create("sans-serif",Typeface.NORMAL)
-        v.contentDescription="$s，上滑 $alt";v.setOnClickListener{go()};touch(v,alt)
+        v.contentDescription="$s，上滑 $alt";v.isSoundEffectsEnabled=false;v.setOnClickListener{go()};touch(v,alt)
         wrap.addView(v,FrameLayout.LayoutParams(-1,-1))
         wrap.addView(label(alt,11,dim).apply{fontFeatureSettings="palt";importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},
             FrameLayout.LayoutParams(-2,-2,Gravity.END or Gravity.TOP).apply{rightMargin=dp(6);topMargin=u(1.05f)})
@@ -342,7 +357,7 @@ class Board(val ime:Keyboard){
         lines.forEachIndexed{i,line->
             val r=row();box.add(r)
             if(i==1)r.setPadding(metrics.widthPixels/21,0,metrics.widthPixels/21,0)
-            if(i==2&&!num)caps=r.btn("⇧",1.55f,23,aux,gap=2,hint="大写，双击锁定"){ime.shift.tap(SystemClock.uptimeMillis());letters()}
+            if(i==2&&!num)caps=r.btn("⇧",1.55f,23,aux,gap=2,hint="大写，双击锁定"){if(!ime.prefs.getBoolean("dbl",true) && ime.shift.state!=Caps.OFF)ime.shift.clear() else ime.shift.tap(SystemClock.uptimeMillis());letters()}
             for(c in line){
                 val mark=(if(num)extra else marks)[idx++].toString()
                 r.keycap(c.toString(),mark){if(num)ime.text(c.toString()) else ime.key(c)}
@@ -408,7 +423,7 @@ class Board(val ime:Keyboard){
         if(!ime.secure){
             b.btn("☺",sz=25,color=toolColor,hint="表情"){ime.finishThen{openTiles(true)}}.setOnLongClickListener{ime.punctuation("'");true}
             b.btn("语音",color=Color.WHITE,hint="离线语音输入"){
-                ime.finishThen{ime.voiceEn=!ime.zh;ime.voiceState="离线听写";ime.change("voice")}
+                ime.finishThen{ime.voiceEn=ime.prefs.getBoolean("voiceEn",!ime.zh);ime.voiceState="离线听写";ime.change("voice")}
             }
             b.btn("‹Ⅰ›",sz=21,color=toolColor,hint="文字编辑与剪贴板"){ime.finishThen{ime.change("edit")}}
         }else b.add(label("隐私输入",14,gray),3f)
@@ -625,7 +640,7 @@ class Board(val ime:Keyboard){
         listOf("普通话","English").forEachIndexed{i,name->
             val current=ime.voiceEn==(i==1)
             tabs.btn(name,sz=15,fill=if(current)colors.highlight else 0,color=if(current)teal else gray,gap=3,r=22){
-                ime.voiceEn=i==1;drawBoard()
+                ime.voiceEn=i==1;ime.prefs.edit().putBoolean("voiceEn",ime.voiceEn).apply();drawBoard()
             }.apply{isSelected=current;isEnabled=idle}
         }
         head.btn(if(idle)"设置" else "取消",sz=15,color=teal){

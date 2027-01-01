@@ -2,9 +2,9 @@
 
 Linux x86_64，JDK 21，Android SDK platform 35、Build Tools 35.0.0，Android NDK r27c，Rust 1.96.0。Gradle Wrapper 固定 8.10.2，AGP 8.7.3，Kotlin 2.0.21。需要 curl、unzip、sha256sum。
 
+在当前版本的源码根目录执行以下命令。若使用源码压缩包，先解压到空目录。
+
 ```sh
-git clone --branch v0.1.4 https://github.com/HuangWeiTao-beep/Qingyu-IME.git
-cd Qingyu-IME
 export ANDROID_HOME="$HOME/Android/Sdk"
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
 rustup toolchain install 1.96.0
@@ -20,7 +20,7 @@ tools/voicepack.py 接受含三个上游原始压缩文件的目录和输出文�
 
 ## 原生组件对应源码
 
-v0.1.4 安装包使用 [Trime v3.3.13 的 ARM64 发布文件](https://github.com/osfans/trime/releases/tag/v3.3.13)内未经修改的 `librime_jni.so`。[提取脚本](../tools/native.sh)校验 APK 和动态库的 SHA-256。[Trime JNI 源码和 CMake 构建配置](https://github.com/osfans/trime/tree/b5cad1a49095a3652e9188982de400ca3a653f37/app/src/main/jni)位于提交 `b5cad1a49095a3652e9188982de400ca3a653f37`。如需取得与安装包对应的原生源码，在独立目录执行以下命令。
+本版本安装包使用 [Trime v3.3.13 的 ARM64 发布文件](https://github.com/osfans/trime/releases/tag/v3.3.13)内未经修改的 `librime_jni.so`。[提取脚本](../tools/native.sh)校验 APK 和动态库的 SHA-256。[Trime JNI 源码和 CMake 构建配置](https://github.com/osfans/trime/tree/b5cad1a49095a3652e9188982de400ca3a653f37/app/src/main/jni)位于提交 `b5cad1a49095a3652e9188982de400ca3a653f37`。如需取得与安装包对应的原生源码，在独立目录执行以下命令。
 
 ```sh
 git clone --no-checkout https://github.com/osfans/trime.git trime-v3.3.13

@@ -37,7 +37,7 @@ class BoardTest{
     }
     @Test fun setupOpens(){
         val c=Robolectric.buildActivity(Settings::class.java).setup()
-        assertTrue(views(c.get().window.decorView).any{it.text=="切换输入法"})
+        assertTrue(views(c.get().window.decorView).any{it.text=="启用青屿输入法"})
         c.pause().stop().destroy()
     }
 }

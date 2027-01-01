@@ -47,17 +47,18 @@ object Engine {
         if(loaded) Rime.close()
         loaded=false; active=false
     }
-    fun begin(ctx:Context, deploy:Boolean=false):Boolean {
+    fun begin(ctx:Context, deploy:Boolean=false, prepared:Boolean=false):Boolean {
         if(!ctx.ready() && !deploy) return false
         val user=File(ctx.base,"user")
         if(!loaded){
             val src=File(ctx.base,"ice")
             if(deploy){
                 user.mkdirs()
-                for(name in listOf("lua/lunar.db","en_dicts/cn_en.txt","custom_phrase.txt")){
+                for(name in listOf("lua/lunar.db","en_dicts/cn_en.txt")){
                     val f=File(user,name)
                     if(!f.exists())File(src,name).copyTo(f)
                 }
+                if(!prepared)PersonalData.prepare(ctx)
                 File(user,"default.custom.yaml").writeText("patch:\n  schema_list:\n    - schema: rime_ice\n")
             }
             loaded=Rime.open(src.path,user.path,deploy)

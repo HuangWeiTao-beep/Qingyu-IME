@@ -10,8 +10,6 @@ import android.view.*
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.BaseInputConnection
 import android.widget.*
-import org.json.JSONArray
-import org.json.JSONObject
 
 open class Keyboard:InputMethodService(){
     lateinit var panel:Board
@@ -94,9 +92,7 @@ open class Keyboard:InputMethodService(){
     fun closeLibrary()=change(if(draftField!=null)draftOrigin else libraryOrigin)
     fun clearHistory(){
         if(!active || secure || mode!="clips")return
-        // Keep the current system copy out of history after a service restart.
-        prefs.edit().putLong("clipSince",System.currentTimeMillis()).apply()
-        book.recent.clear()
+        Library.clearHistory(this)
         panel.drawBoard()
     }
     private val screenState=object:BroadcastReceiver(){
@@ -135,20 +131,10 @@ open class Keyboard:InputMethodService(){
     private fun loadBook(){
         recentEmoji.clear();recentFaces.clear()
         wipe=prefs.getLong("wipe",0)
-        book=ClipBook()
-        runCatching{
-            val stored=JSONObject(prefs.getString("book",null)?:return)
-            fun read(name:String,into:MutableList<String>){
-                val arr=stored.getJSONArray(name)
-                into.clear();for(i in 0 until arr.length())into.add(arr.getString(i))
-            }
-            read("p",book.pins); read("s",book.phrases)
-        }
+        book=Library.get(this)
     }
     fun saveBook(){
-        if(secure||wipe!=prefs.getLong("wipe",0))return
-        val obj=JSONObject().put("p",JSONArray(book.pins)).put("s",JSONArray(book.phrases))
-        prefs.edit().putString("book",obj.toString()).apply()
+        if(!secure && wipe==prefs.getLong("wipe",0))Library.save(this,book)
     }
     private fun exit(){
         mainThread.removeCallbacks(rereadClipboard)
@@ -181,7 +167,7 @@ open class Keyboard:InputMethodService(){
         val numeric=(info.inputType and InputType.TYPE_MASK_CLASS) in 2..4
         mode=if(numeric)"numbers" else "keys"
         selected=info.initialSelStart>=0 && info.initialSelEnd!=info.initialSelStart
-        zh=!secure && ready() && prefs.getBoolean("zh",true) &&
+        zh=!secure && ready() && prefs.getBoolean("defaultZh",prefs.getBoolean("zh",true)) &&
             info.inputType and InputType.TYPE_MASK_VARIATION !in listOf(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,InputType.TYPE_TEXT_VARIATION_URI)
         panel.drawBoard()
         if(!secure && ready()){
@@ -374,7 +360,7 @@ open class Keyboard:InputMethodService(){
             // Discard key taps queued for the closed dialog, never forward them to the host.
             pending.clear()
             if(save){
-                if(pos<0)book.phrases.add(0,t) else book.phrases[pos]=t
+                if(pos !in book.phrases.indices)book.phrases.add(0,t) else book.phrases[pos]=t
                 saveBook()
             }
             change("phrases")

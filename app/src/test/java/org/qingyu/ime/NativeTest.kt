@@ -40,6 +40,20 @@ class NativeTest{
             Engine.end()
             Engine.shutdown()
         }
+        val personal=Term("青屿遇见山","qyaj")
+        fun typed():Frame?{
+            assertTrue(Engine.begin(ctx))
+            personal.code.forEach{Engine.input(it.code,0,10)}
+            val result=Engine.input(-3,0,10)
+            Engine.end()
+            return result
+        }
+        PersonalData.update(ctx,listOf(personal),false)
+        val compiled=File(ctx.base,"user/build/rime_ice.schema.yaml").readText()
+        assertTrue(compiled.substringAfter("\ntranslator:").substringBefore("\n  preedit_format").contains("enable_user_dict: false"))
+        assertTrue(personal.word in typed()!!.choices)
+        PersonalData.update(ctx,emptyList(),true)
+        assertFalse(personal.word in typed()!!.choices)
         val service=Robolectric.buildService(Probe::class.java).create()
         val ime=service.get()
         val root=ime.onCreateInputView()

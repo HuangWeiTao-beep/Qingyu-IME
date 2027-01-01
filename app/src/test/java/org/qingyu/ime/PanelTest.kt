@@ -373,4 +373,32 @@ class PanelTest {
         assertTrue(ime.draftField!!.height>=ime.draftField!!.lineHeight)
         for(name in listOf("保存","取消"))assertEquals(0,key(name).layout.getEllipsisCount(0))
     }
+    @Test fun applyAppearanceAndGestureSettings(){
+        val normal=root.height
+        ime.prefs.edit().putInt("size",80).putInt("radius",0)
+            .putBoolean("preview",false).putBoolean("swipe",false)
+            .putBoolean("dbl",false).putBoolean("slide",false).putBoolean("repeat",false).apply()
+        ime.zh=false
+        ime.panel.drawBoard();render()
+        assertTrue(root.height<normal)
+        tap("⇧");tap("⇧")
+        assertEquals(Caps.OFF,ime.shift.state)
+        val q=bounds(key("q"))
+        event(MotionEvent.ACTION_DOWN,q.centerX(),q.centerY())
+        assertEquals(View.GONE,root.getChildAt(1).visibility)
+        event(MotionEvent.ACTION_UP,q.centerX(),q.top)
+        assertEquals("q",ime.result)
+        val host=Robolectric.buildActivity(android.app.Activity::class.java).setup()
+        try{
+            host.get().setContentView(root)
+            val clock=org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            clock.idle()
+            val space=bounds(texts().first{it.contentDescription?.toString()?.startsWith("空格")==true})
+            event(MotionEvent.ACTION_DOWN,space.centerX(),space.centerY())
+            clock.idleFor(java.time.Duration.ofMillis(800))
+            assertEquals("q",ime.result)
+            event(MotionEvent.ACTION_UP,space.centerX()+40,space.centerY())
+            assertEquals("q ",ime.result)
+        }finally{host.pause().stop().destroy()}
+    }
 }

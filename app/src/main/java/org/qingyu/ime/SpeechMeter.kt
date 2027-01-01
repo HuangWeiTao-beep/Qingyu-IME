@@ -13,6 +13,8 @@ class SpeechMeter(context:Context,attrs:AttributeSet?=null):View(context,attrs){
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{strokeCap=Paint.Cap.ROUND}
     private val levels=FloatArray(15)
     private val density=resources.displayMetrics.density
+    var illustrative=false
+    private val idleWave=floatArrayOf(.07f,.16f,.3f,.5f,.35f,.19f,.32f,.64f,.57f,.36f,.19f,.12f,.26f,.15f,.06f)
     var recording=false
         set(value){field=value;invalidate()}
     fun push(level:Float){
@@ -36,8 +38,8 @@ class SpeechMeter(context:Context,attrs:AttributeSet?=null):View(context,attrs){
         if(pitch<=0f)return
         for(i in levels.indices){
             val offset=radius+12*density+i*pitch
-            val level=if(recording)levels[i] else 0f
-            paint.alpha=((if(recording)232 else 84)*(1f-i*.05f)).toInt()
+            val level=if(recording)levels[i] else if(illustrative)idleWave[i] else 0f
+            paint.alpha=if(illustrative && !recording)104 else ((if(recording)232 else 84)*(1f-i*.05f)).toInt()
             val half=level*radius*.56f+density
             c.drawLine(x-offset,y-half,x-offset,y+half,paint)
             c.drawLine(x+offset,y-half,x+offset,y+half,paint)

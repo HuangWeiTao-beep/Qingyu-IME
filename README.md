@@ -2,7 +2,7 @@
 
 Android 中英文输入法，支持雾凇全拼、英文 QWERTY 和 TinyASR 离线听写。无广告，无需账号。
 
-**Android 10+ · ARM64**　[下载 v0.1.4 测试版 APK](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/download/v0.1.4/Qingyu-0.1.4-arm64.apk) · [更新说明](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/tag/v0.1.4) · [SHA-256](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/download/v0.1.4/SHA256SUMS.txt)
+**Android 10+ · ARM64**　[下载 v0.1.5-preview 测试版 APK](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/download/v0.1.5-preview/Qingyu-0.1.5-preview-arm64.apk) · [更新说明](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/tag/v0.1.5-preview) · [SHA-256](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/download/v0.1.5-preview/SHA256SUMS.txt)
 
 | 中文候选 | 深色键盘 | 颜文字 |
 | --- | --- | --- |
@@ -10,14 +10,20 @@ Android 中英文输入法，支持雾凇全拼、英文 QWERTY 和 TinyASR 离�
 
 ## 第一次使用
 
-1. 安装 APK，打开「青屿输入法」，点「在系统中启用青屿」，再点「切换输入法」选择青屿。英文和数字可直接输入。
+1. 安装 APK，打开「青屿输入法」，按首页提示在系统中启用青屿，回到首页切换到青屿。英文和数字可直接输入。
 2. 在「离线资源」中按需下载下表中的文件。下载会打开浏览器。
-3. 回到青屿，点「导入文件（支持多选）」，选择下载的原文件，**无需解压**。首次导入雾凇拼音请预留约 500 MB 空间。
+3. 回到青屿的「离线资源」，从本地导入下载的原文件（可多选），**无需解压**。首次导入雾凇拼音请预留约 500 MB 空间。
 
 | 功能 | 需要导入的文件 |
 | --- | --- |
 | 中文拼音 | [雾凇拼音 ZIP](https://codeload.github.com/iDvel/rime-ice/zip/1b6b7d8f02889df9a7fb17e6597bcb4b3835c8f9) |
 | 离线听写 | [语音检测](https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/silero_vad.onnx.gz) + [中文](https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/zh.tzf.gz)或[英文](https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/en-ru-uk.tzf.gz)（可同时导入两种语言） |
+
+## 个性化设置
+
+- 在「外观与布局」切换主题、调整键盘高度和按键圆角。点预览键盘可试输入。
+- 在「键盘与输入」选择默认语言，调整上滑、双击 Shift、空格键手势和按键反馈。
+- 在「个人词库」添加词条和对应的小写字母简码。例如给「青屿」设置 `qingyu`，导入雾凇拼音后就能用这个简码调出词条。
 
 ## 键盘操作
 
