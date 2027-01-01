@@ -76,6 +76,7 @@ internal class KeyPreview(ctx:Context,private val ui:SettingsUI):View(ctx){
     private val p=Paint(Paint.ANTI_ALIAS_FLAG).apply{textAlign=Paint.Align.CENTER}
     private val glyphs=mutableMapOf<Int,Drawable>()
     private val zh=ctx.prefs.getBoolean("defaultZh",ctx.prefs.getBoolean("zh",true)) && ctx.ready()
+    private val nine=zh && ctx.prefs.getBoolean("nine",false)
     var percent=ctx.prefs.getInt("size",100)
     var radius=ctx.prefs.getInt("radius",8)
     override fun onMeasure(widthMeasureSpec:Int,heightMeasureSpec:Int){
@@ -114,6 +115,10 @@ internal class KeyPreview(ctx:Context,private val ui:SettingsUI):View(ctx){
             c.drawRoundRect(x,top,x+w,top+keyH,rad,rad,p)
             when{
                 id!=0->icon(id,cx,cy,5.8f,if(enter)Color.WHITE else ui.ink)
+                nine && row<3->{
+                    text(title,cx,cy+.5f,if(func)4f else 4.6f,ui.ink)
+                    if(!func)text((++n).toString(),x+w-2.6f,top+2.6f,2.7f,colors.muted)
+                }
                 row<3->{
                     text(title,cx,cy+.8f,6.3f,ui.ink)
                     text(marks[n++].toString(),x+w-2.1f,top+2.6f,2.7f,colors.muted)
@@ -122,12 +127,22 @@ internal class KeyPreview(ctx:Context,private val ui:SettingsUI):View(ctx){
                 else->text(title,cx,cy,if(title=="English"||title.contains('/'))3.45f else 4f,ui.ink)
             }
         }
-        listOf("qwertyuiop","asdfghjkl","zxcvbnm").forEachIndexed{i,line->
-            val left=listOf(1.35f,6.28f,16.1f)[i]
-            line.forEachIndexed{j,ch->key(left+j*9.84f,8.76f,i,ch.toString())}
+        if(nine){
+            p.color=colors.secondary
+            c.drawRoundRect(1.35f,14.25f,16.3f,14.25f+3*keyH+3.1f,rad,rad,p)
+            for(i in 0..2){
+                text(listOf("！","？","、")[i],9f,14.25f+keyH/2+i*(keyH+1.55f),4.6f,ui.ink)
+                for(j in 0..2)key(17.25f+j*22.25f,21.2f,i,NineKey.keys[i*3+j])
+                key(84f,14.65f,i,listOf("","@","全键")[i],if(i==0)R.drawable.ic_del else 0,true)
+            }
+        }else{
+            listOf("qwertyuiop","asdfghjkl","zxcvbnm").forEachIndexed{i,line->
+                val left=listOf(1.35f,6.28f,16.1f)[i]
+                line.forEachIndexed{j,ch->key(left+j*9.84f,8.76f,i,ch.toString())}
+            }
+            key(1.35f,13.6f,2,"",R.drawable.ic_shift,true)
+            key(85.05f,13.6f,2,"",R.drawable.ic_del,true)
         }
-        key(1.35f,13.6f,2,"",R.drawable.ic_shift,true)
-        key(85.05f,13.6f,2,"",R.drawable.ic_del,true)
         val texts=listOf("123","符",if(zh)"，" else ",",if(zh)"青屿" else "English",if(zh)"。" else ".",if(zh)"中/英" else "英/中","","")
         var x=1.35f
         listOf(1.35f,1f,.87f,3.6f,.87f,1.35f,1f,1.35f).forEachIndexed{i,v->

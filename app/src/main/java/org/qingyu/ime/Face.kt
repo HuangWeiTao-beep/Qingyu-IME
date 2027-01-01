@@ -15,6 +15,7 @@ class Face(ctx:Context):TextView(ctx){
     private var circle=false
     var island=false
     var preview=false
+    var previewIndex:Int?=null
     fun clearArt(){icon=null;invalidate()}
     fun art(id:Int,pixels:Int,angle:Float=0f,mic:Boolean=false){
         icon=context.getDrawable(id)?.mutate()
@@ -25,6 +26,22 @@ class Face(ctx:Context):TextView(ctx){
         if(preview){
             // The tip resizes during a single gesture. Center each new string directly.
             val label=text.toString()
+            val selected=previewIndex
+            if(selected!=null){
+                val inset=height*.085f
+                val slot=(width-2*inset)/label.length
+                for(i in label.indices){
+                    val left=inset+slot*i
+                    if(i==selected){
+                        paint.color=Colors.ACCENT
+                        c.drawRoundRect(left,inset,left+slot,height-inset,inset*1.7f,inset*1.7f,paint)
+                    }
+                    paint.color=if(i==selected)Color.WHITE else currentTextColor
+                    val x=left+(slot-paint.measureText(label,i,i+1))*.5f
+                    c.drawText(label,i,i+1,x,(height-paint.ascent()-paint.descent())*.5f,paint)
+                }
+                return
+            }
             paint.color=currentTextColor
             val x=(width-paint.measureText(label))*.5f
             c.drawText(label,x,(height-paint.ascent()-paint.descent())*.5f,paint)

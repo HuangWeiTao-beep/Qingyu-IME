@@ -15,6 +15,8 @@ open class Keyboard:InputMethodService(){
     lateinit var panel:Board
     var mode="keys"
     var zh=false
+    var nine=false
+        private set
     var secure=true
     var engine=false
     var frame=Frame()
@@ -141,7 +143,7 @@ open class Keyboard:InputMethodService(){
         finishPreedit();generation++;pending.clear();waiting=false;active=false
         recognition?.close();recognition=null
         frame=Frame();engine=false;shift.clear();selecting=false;selected=false
-        draftField=null;editingPhrase=-1;voiceText="";mode="keys";secure=true;zh=false
+        draftField=null;editingPhrase=-1;voiceText="";mode="keys";secure=true;zh=false;nine=false
         if(::panel.isInitialized)panel.stop()
         worker.execute{Engine.end()}
     }
@@ -169,21 +171,53 @@ open class Keyboard:InputMethodService(){
         selected=info.initialSelStart>=0 && info.initialSelEnd!=info.initialSelStart
         zh=!secure && ready() && prefs.getBoolean("defaultZh",prefs.getBoolean("zh",true)) &&
             info.inputType and InputType.TYPE_MASK_VARIATION !in listOf(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,InputType.TYPE_TEXT_VARIATION_URI)
+        nine=!secure && ready() && prefs.getBoolean("nine",false)
         panel.drawBoard()
-        if(!secure && ready()){
-            val token=generation
-            val ctx=applicationContext
-            worker.execute {
-                val ok=runCatching{Engine.begin(ctx)}.getOrDefault(false)
-                mainThread.post{
-                    if(token==generation){
-                        engine=ok
-                        if(!ok){zh=false;notice("雾凇启动失败，请检查资源")}
-                        panel.drawBoard()
-                    }
+        if(!secure && ready())openSchema(nine)
+    }
+    // Schema activation is serialized with input. A focus change invalidates the callback and the queue.
+    private fun openSchema(requestNine:Boolean){
+        val token=generation
+        val ctx=applicationContext
+        if(requestNine && !Engine.nineReady(ctx))notice("首次使用，正在准备九键拼音")
+        waiting=true
+        worker.execute{
+            fun open(useNine:Boolean)=runCatching{Engine.begin(ctx,nine=useNine)}.getOrDefault(false)
+            val ok=open(requestNine)
+            val fallback=!ok && requestNine && open(false)
+            mainThread.post{
+                if(token!=generation)return@post
+                engine=ok || fallback
+                if(!ok){
+                    pending.clear()
+                    nine=false
+                    if(fallback){
+                        prefs.edit().putBoolean("nine",false).apply()
+                        notice("九键未就绪，已切回全键")
+                    }else{zh=false;notice("雾凇启动失败，请检查资源")}
                 }
+                waiting=false
+                panel.drawBoard()
+                drain()
             }
         }
+    }
+    fun switchLayout()=enqueue{
+        if(secure || !zh || !engine || frame.raw.isNotEmpty())return@enqueue
+        nine=!nine
+        prefs.edit().putBoolean("nine",nine).apply()
+        shift.clear()
+        change("keys")
+        openSchema(nine)
+    }
+    private fun applyChoice(choice:Pair<String,List<NinePick>>?){
+        if(choice!=null)request(-5,refine=choice.first,picks=choice.second)
+    }
+    fun refine(reading:String,seen:Frame)=enqueue{
+        if(!secure && zh && nine && frame===seen)applyChoice(NineKey.choose(seen,reading))
+    }
+    fun unlock(pick:NinePick,seen:Frame)=enqueue{
+        if(!secure && zh && nine && frame===seen)applyChoice(NineKey.unlock(seen,pick))
     }
     override fun onFinishInputView(finishingInput:Boolean){exit();super.onFinishInputView(finishingInput)}
     override fun onFinishInput(){exit();monitor.privateEditor=false;super.onFinishInput()}
@@ -286,23 +320,24 @@ open class Keyboard:InputMethodService(){
         pending.addLast(action);drain()
     }
     private fun drain(){while(!waiting && pending.isNotEmpty())pending.removeFirst().invoke()}
-    private fun request(code:Int,index:Int=0,literal:String?=null,after:()->Unit={}){
+    private fun request(code:Int,index:Int=0,literal:String?=null,refine:String?=null,picks:List<NinePick>?=null,after:()->Unit={}){
         val token=generation
-        val edits=code in 'a'.code..'z'.code || code==39 || code==0xff08
+        val edits=code in 50..57 || code in 'a'.code..'z'.code || code==39 || code==0xff08
         if(edits)syncDraftCursor()
         if(code==0xff08 && cursor==0 && frame.raw.isNotEmpty())return
         val caret=if(edits && cursor<frame.raw.length)cursor else -1
-        val limit=if(mode=="candidates"||code==-3)80 else 10
+        val limit=if(mode=="candidates"||code==-3)80 else if(nine)24 else 10
         waiting=true
         worker.execute{
-            val next=runCatching{Engine.input(code,index,limit,caret)}.getOrNull()
+            val next=runCatching{Engine.input(code,index,limit,caret,refine)}.getOrNull()
             mainThread.post{
                 if(token!=generation)return@post
                 if(next==null){
                     finishPreedit();engine=false;zh=false;frame=Frame();notice("中文引擎不可用")
                     change("keys")
                 }else{
-                    frame=if(code==-3)next.copy(caret=cursor) else next
+                    val updated=if(nine)NineKey.carry(frame,next,picks) else next
+                    frame=if(code==-3)updated.copy(caret=cursor) else updated
                     if(code!=-3)display(if(literal!=null)next.copy(commit=literal) else next)
                     if(mode=="candidates" && code!=-3)change("keys") else panel.strip()
                     after()
@@ -315,6 +350,9 @@ open class Keyboard:InputMethodService(){
         if(frame.raw.isNotEmpty())request(-4,after=action) else action()
     }
     fun text(s:String)=finishThen{write(s)}
+    fun exactPinyin(c:Char)=enqueue{
+        if(zh && nine && !secure && c in 'a'..'z')request(c.code)
+    }
     fun key(c:Char){
         val upper=shift.state!=Caps.OFF
         val chinese=zh && !upper
@@ -329,7 +367,14 @@ open class Keyboard:InputMethodService(){
     fun pick(i:Int,seen:Frame)=enqueue{if(frame===seen)request(-1,i)}
     fun clearSpelling()=enqueue{request(-2){change("keys")}}
     fun expand()=enqueue{if(frame.raw.isNotEmpty())request(-3){change("candidates")}}
-    fun back()=enqueue{if(frame.raw.isNotEmpty())request(0xff08) else erase()}
+    fun back()=enqueue{
+        if(frame.raw.isEmpty()){erase();return@enqueue}
+        syncDraftCursor()
+        val last=frame.picks.lastOrNull()
+        if(nine && last!=null && cursor==frame.raw.length && last.lengthAtPick==frame.raw.length)
+            applyChoice(NineKey.unlock(frame,last))
+        else request(0xff08)
+    }
     fun space()=enqueue{if(frame.raw.isNotEmpty())request(32) else write(" ")}
     fun enter()=enqueue{
         if(frame.raw.isNotEmpty())request(0xff0d)

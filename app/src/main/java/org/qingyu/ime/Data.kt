@@ -34,7 +34,8 @@ val packs=listOf(
 object Rime {
     init { System.loadLibrary("qingyu") }
     external fun open(source:String, data:String, deploy:Boolean):Boolean
-    external fun reset(active:Boolean):Boolean
+    external fun reset(active:Boolean,nine:Boolean):Boolean
+    external fun refine(text:String):Boolean
     external fun step(key:Int, index:Int=0, limit:Int=10, caret:Int=-1):Array<ByteArray?>?
     external fun close()
 }
@@ -47,40 +48,55 @@ object Engine {
         if(loaded) Rime.close()
         loaded=false; active=false
     }
-    fun begin(ctx:Context, deploy:Boolean=false, prepared:Boolean=false):Boolean {
+    fun nineReady(ctx:Context)=listOf("t9.schema.yaml","t9.prism.bin").all{File(ctx.base,"user/build/$it").length()>0}
+    fun begin(ctx:Context, deploy:Boolean=false, prepared:Boolean=false,nine:Boolean=false):Boolean {
         if(!ctx.ready() && !deploy) return false
         val user=File(ctx.base,"user")
+        // Preview 1 shipped the T9 source in the imported ZIP but only built the full keyboard.
+        val build=deploy || (nine && !nineReady(ctx))
+        if(build && loaded)shutdown()
         if(!loaded){
             val src=File(ctx.base,"ice")
-            if(deploy){
+            if(build){
                 user.mkdirs()
                 for(name in listOf("lua/lunar.db","en_dicts/cn_en.txt")){
                     val f=File(user,name)
                     if(!f.exists())File(src,name).copyTo(f)
                 }
                 if(!prepared)PersonalData.prepare(ctx)
-                File(user,"default.custom.yaml").writeText("patch:\n  schema_list:\n    - schema: rime_ice\n")
+                File(user,"default.custom.yaml").writeText("patch:\n  schema_list:\n    - schema: rime_ice\n    - schema: t9\n")
             }
-            loaded=Rime.open(src.path,user.path,deploy)
+            loaded=Rime.open(src.path,user.path,build)
             if(!loaded){Rime.close();return false}
         }
-        active=Rime.reset(true)
+        if(nine && !nineReady(ctx))return false
+        active=Rime.reset(true,nine)
         if(deploy) {
             check(active && File(user,"build/rime_ice.table.bin").isFile)
             File(user,"ready").writeText(ICE)
         }
         return active
     }
-    fun end(){if(loaded)Rime.reset(false);active=false}
-    fun input(key:Int,index:Int,limit:Int,caret:Int=-1):Frame?{
+    fun end(){if(loaded)Rime.reset(false,false);active=false}
+    fun input(key:Int,index:Int,limit:Int,caret:Int=-1,refine:String?=null):Frame?{
         if(!active)return null
+        if(refine!=null && !Rime.refine(refine)){
+            // Older librime builds may not expose set_input.
+            Rime.step(-2,0,0)
+            refine.forEach{Rime.step(it.code,0,0)}
+        }
         val result=Rime.step(key,index,limit,caret)?:return null
         fun at(i:Int)=result[i]?.decodeToString().orEmpty()
-        return Frame(at(0),at(1),at(2),result.drop(4).mapNotNull{it?.decodeToString()},at(3).toInt())
+        val choices=(4 until 4+limit).mapNotNull{result[it]?.decodeToString()}
+        val frame=Frame(at(0),at(1),at(2),choices,at(3).toInt())
+        if(result.size==4+limit)return frame
+        return NineKey.annotate(frame, List(choices.size){at(4+limit+it)})
     }
 }
 
-data class Frame(val commit:String="",val raw:String="",val display:String="",val choices:List<String> = emptyList(),val caret:Int=raw.length){
+data class Frame(val commit:String="",val raw:String="",val display:String="",val choices:List<String> = emptyList(),val caret:Int=raw.length,
+                 val readings:List<String> = emptyList(),val picks:List<NinePick> = emptyList()){
+    private fun matches(key:Char,letter:Char)=key==letter || (key in '2'..'9' && NineKey.digit(letter)==key)
     val spelling get()=display.ifBlank{raw}
     // Work back from the unconverted suffix. Automatic spaces have no raw key,
     // while an explicit apostrophe counts. A previously chosen prefix stays intact.
@@ -89,7 +105,7 @@ data class Frame(val commit:String="",val raw:String="",val display:String="",va
         for(j in spelling.lastIndex downTo visual.coerceAtLeast(0)){
             val c=spelling[j]
             if(c==' ')continue
-            if(i==0 || raw[i-1]!=c)break
+            if(i==0 || !matches(raw[i-1],c))break
             i--
         }
         return i
@@ -100,7 +116,7 @@ data class Frame(val commit:String="",val raw:String="",val display:String="",va
         while(j>0 && i>offset){
             val c=spelling[j-1]
             if(c!=' '){
-                if(i==0 || raw[i-1]!=c)break
+                if(i==0 || !matches(raw[i-1],c))break
                 i--
             }
             j--

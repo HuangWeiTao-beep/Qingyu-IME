@@ -7,6 +7,7 @@ static RimeApi *api;
 static RimeSessionId sid;
 static int running;
 static int configured;
+static int nine;
 static const char *modules[]={"default","lua",NULL};
 #define FN(n) Java_org_qingyu_ime_Rime_##n
 static void put(JNIEnv *e,jobjectArray a,int i,const char *s) {
@@ -40,14 +41,25 @@ JNIEXPORT jboolean JNICALL FN(open)(JNIEnv *e,jobject thiz,jstring src,jstring d
     if(deploy){api->start_maintenance(True);api->join_maintenance_thread();}
     return JNI_TRUE;
 }
-JNIEXPORT jboolean JNICALL FN(reset)(JNIEnv *e,jobject thiz,jboolean active){
+JNIEXPORT jboolean JNICALL FN(reset)(JNIEnv *e,jobject thiz,jboolean active,jboolean t9){
     if(sid)api->destroy_session(sid);
     sid=0;
     if(!active||!running)return JNI_FALSE;
     sid=api->create_session();
-    if(!sid||!api->select_schema(sid,"rime_ice"))return JNI_FALSE;
+    nine=t9;
+    if(!sid||!api->select_schema(sid,nine?"t9":"rime_ice"))return JNI_FALSE;
     api->set_option(sid,"ascii_mode",False);
     return JNI_TRUE;
+}
+// Restrict a numeric spelling to a specific reading without committing it.
+JNIEXPORT jboolean JNICALL FN(refine)(JNIEnv *e,jobject thiz,jstring text){
+    if(!sid || !nine || !text || !RIME_API_AVAILABLE(api,set_input))return JNI_FALSE;
+    const char *raw=(*e)->GetStringUTFChars(e,text,NULL);
+    if(!raw)return JNI_FALSE;
+    Bool ok=api->set_input(sid,raw);
+    if(ok)api->set_caret_pos(sid,strlen(raw));
+    (*e)->ReleaseStringUTFChars(e,text,raw);
+    return ok;
 }
 // Positive = X11 keysym, -1 = select, -2 = clear, -3 = refresh, -4 = commit current.
 JNIEXPORT jobjectArray JNICALL FN(step)(JNIEnv *e,jobject thiz,jint key,jint index,jint limit,jint caret){
@@ -67,7 +79,7 @@ JNIEXPORT jobjectArray JNICALL FN(step)(JNIEnv *e,jobject thiz,jint key,jint ind
     size_t pos=api->get_caret_pos(sid);
     const char *raw=api->get_input(sid);
     if(caret>=0 && raw && pos<strlen(raw))api->set_caret_pos(sid,strlen(raw));
-    jobjectArray result=(*e)->NewObjectArray(e,limit+4,(*e)->FindClass(e,"[B"),NULL);
+    jobjectArray result=(*e)->NewObjectArray(e,(nine?2:1)*limit+4,(*e)->FindClass(e,"[B"),NULL);
     char offset[32];
     snprintf(offset,sizeof(offset),"%zu",pos);
     put(e,result,3,offset);
@@ -81,8 +93,10 @@ JNIEXPORT jobjectArray JNICALL FN(step)(JNIEnv *e,jobject thiz,jint key,jint ind
     }
     RimeCandidateListIterator it={0};
     if(limit && api->candidate_list_begin(sid,&it)){
-        for(int i=0;i<limit && api->candidate_list_next(&it);i++)
+        for(int i=0;i<limit && api->candidate_list_next(&it);i++){
             put(e,result,i+4,it.candidate.text);
+            if(nine)put(e,result,limit+i+4,it.candidate.comment);
+        }
         api->candidate_list_end(&it);
     }
     return result;

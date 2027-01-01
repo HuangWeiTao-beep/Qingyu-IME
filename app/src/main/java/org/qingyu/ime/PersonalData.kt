@@ -64,19 +64,43 @@ internal object PersonalData {
             atomic.finishWrite(stream)
         }catch(e:Throwable){atomic.failWrite(stream);throw e}
     }
-    // Always called on the serial engine worker, with the Rime session closed.
-    fun prepare(ctx:Context,words:List<Term> = terms(ctx),learn:Boolean=ctx.prefs.getBoolean("learn",true)){
+    // StableDB reads these tables when opening a session. No schema rebuild is needed for a word.
+    private fun phrases(ctx:Context,words:List<Term>){
         val user=File(ctx.base,"user")
         val custom=File(ctx.base,"ice/custom_phrase.txt").readText()
         write(File(user,"custom_phrase.txt"), buildString{
             append(custom.trimEnd());append('\n')
             words.forEach{append(it.word);append('\t');append(it.code);append("\t1000\n")}
         })
+        write(File(user,"custom_phrase_t9.txt"),buildString{
+            append("# Rime table\n# coding: utf-8\n#@/db_name\tcustom_phrase_t9.txt\n#@/db_type\ttabledb\n")
+            words.forEach{append(it.word);append('\t');append(NineKey.encode(it.code));append("\t1000\n")}
+        })
+    }
+    fun prepare(ctx:Context,words:List<Term> = terms(ctx),learn:Boolean=ctx.prefs.getBoolean("learn",true)){
+        phrases(ctx,words)
+        val user=File(ctx.base,"user")
+        // t9_processor belongs to the upstream mobile frontend. We handle its keys in Board.
+        write(File(user,"t9.custom.yaml"),"""patch:
+  engine/processors: [ascii_composer, recognizer, key_binder, speller, punctuator, selector, navigator, express_editor]
+  translator/enable_user_dict: $learn
+  translator/always_show_comments: true
+""")
         write(File(user,"rime_ice.custom.yaml"),"patch:\n  translator/enable_user_dict: $learn\n")
     }
     fun update(ctx:Context,words:List<Term> = terms(ctx),learn:Boolean=ctx.prefs.getBoolean("learn",true)){
         val installed=ctx.ready()
-        if(installed) {
+        val old=terms(ctx)
+        val learningChanged=learn!=ctx.prefs.getBoolean("learn",true)
+        if(!learningChanged && old==words)return
+        if(installed && !learningChanged){
+            try{
+                phrases(ctx,words)
+            }catch(failure:Throwable){
+                phrases(ctx,old)
+                throw failure
+            }
+        }else if(installed){
             Engine.shutdown()
             try{
                 prepare(ctx,words,learn)

@@ -1,8 +1,8 @@
 # 青屿输入法 · Qingyu IME
 
-Android 中英文输入法，支持雾凇全拼、英文 QWERTY 和 TinyASR 离线听写。无广告，无需账号。
+Android 中英文输入法，支持雾凇全键和九键拼音、英文 QWERTY 和 TinyASR 离线听写。无广告，无需账号。
 
-**Android 10+ · ARM64**　[下载 v0.1.5-preview 测试版 APK](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/download/v0.1.5-preview/Qingyu-0.1.5-preview-arm64.apk) · [更新说明](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/tag/v0.1.5-preview) · [SHA-256](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/download/v0.1.5-preview/SHA256SUMS.txt)
+**Android 10+ · ARM64**　[下载 v0.1.5-preview2 测试版 APK](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/download/v0.1.5-preview2/Qingyu-0.1.5-preview2-arm64.apk) · [更新说明](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/tag/v0.1.5-preview2) · [SHA-256](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/download/v0.1.5-preview2/SHA256SUMS.txt)
 
 | 中文候选 | 深色键盘 | 颜文字 |
 | --- | --- | --- |
@@ -22,7 +22,7 @@ Android 中英文输入法，支持雾凇全拼、英文 QWERTY 和 TinyASR 离�
 ## 个性化设置
 
 - 在「外观与布局」切换主题、调整键盘高度和按键圆角。点预览键盘可试输入。
-- 在「键盘与输入」选择默认语言，调整上滑、双击 Shift、空格键手势和按键反馈。
+- 在「键盘与输入」选择全键或九键拼音、默认语言，调整上滑、双击 Shift、空格键手势和按键反馈。
 - 在「个人词库」添加词条和对应的小写字母简码。例如给「青屿」设置 `qingyu`，导入雾凇拼音后就能用这个简码调出词条。
 
 <p align="center">
@@ -34,6 +34,10 @@ Android 中英文输入法，支持雾凇全拼、英文 QWERTY 和 TinyASR 离�
 | 操作 | 用法 |
 | --- | --- |
 | 拼音选词 | 空格选首词，点候选栏右侧箭头展开。选词前切到英文可保留原字母。 |
+| 切换九键 | 在中文键盘工具栏点「九键」，点右侧「全键」切回。首次从旧版启用九键需等待索引生成，无需重新导入。 |
+| 九键拼音 | 输入 `64426`，可直接选「你好」，也可在左侧依次选 `ni`、`hao` 或逐个选字母。上滑输入数字，点「分词」分隔音节。 |
+| 九键滑选 | 按住字母键左右滑动，松手指定拼音字母。以 GHI 为例，左滑选 `g`，右滑选 `i`，滑回起点选 `h`。继续轻点 2、6 即可选「好」。下滑可取消。 |
+| 九键重选 | 点候选栏的拼音标签重选该段。刚从左侧选错时，按退格撤销这次选择。点「重输」清空当前拼音。 |
 | 修改拼音 | 点到拼音中间，或左右滑动空格移动光标。退格删除光标左侧的字母。 |
 | 大写与符号 | 双击 Shift 锁定大写，再点解除。轻轻上滑预览按键上方的符号，继续上滑直接输入。 |
 | 连续空格 | 长按空格连发，松手停止。 |

@@ -83,6 +83,18 @@ class SettingsTest{
         edit.setText("你好");click("完成")
         assertTrue(walk(view).filterIsInstance<TextView>().any{it.text.toString()=="你好"})
     }
+    @Test fun nineKeyPreferenceAndPreview(){
+        setup(false)
+        click("键盘与输入");click("九键拼音")
+        assertTrue(app.prefs.getBoolean("nine",false))
+        render("nine-settings")
+        File(app.base,"user").mkdirs()
+        File(app.base,"user/ready").writeText("fixture")
+        back();click("外观与布局")
+        render("nine-look")
+        back();click("键盘与输入");click("全键拼音")
+        assertFalse(app.prefs.getBoolean("nine",true))
+    }
     @Test fun sharedClipboardAndPrivateSettings(){
         setup(false)
         render("settings-first")

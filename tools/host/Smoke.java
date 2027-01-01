@@ -8,7 +8,7 @@ import java.util.Arrays;
 class Rime {
     static native boolean open(String src,String data,boolean deploy);
     static native void close();
-    static native boolean reset(boolean active);
+    static native boolean reset(boolean active, boolean nine);
     static native byte[][] step(int code,int index,int limit,int caret);
     static byte[][] step(int code,int index,int limit){return step(code,index,limit,-1);}
 }
@@ -22,7 +22,7 @@ public class Smoke {
     public static void main(String[] args)throws Exception{
         System.loadLibrary("qingyu");
         for(int round=0;round<2;round++){
-            if(!Rime.open(args[0],args[1],false) || !Rime.reset(true))throw new AssertionError("session");
+            if(!Rime.open(args[0],args[1],false) || !Rime.reset(true,false))throw new AssertionError("session");
             for(String[] item:new String[][]{{"nihao","你好"},{"shurufa","输入法"},{"wusongpinyin","雾凇拼音"},{"woaini","我爱你"}}){
                 for(char c:item[0].toCharArray())Rime.step(c,0,10);
                 byte[][] words=Rime.step(-3,0,80);
@@ -32,7 +32,7 @@ public class Smoke {
             Rime.step('n',0,10);
             Rime.step('i',0,10);
             if(!text(Rime.step(0xff08,0,10)[1]).equals("n"))throw new AssertionError("delete");
-            Rime.reset(false); Rime.reset(true);
+            Rime.reset(false,false); Rime.reset(true,false);
             if(!text(Rime.step(-3,0,10)[1]).isEmpty())throw new AssertionError("old input");
             Rime.close();System.out.println("Rime round "+round+" passed");
         }

@@ -286,7 +286,19 @@ class Settings:SettingsUI(){
         }
     }
     private fun input(){
-        page.heading("输入偏好",10)
+        page.heading("中文键盘",10)
+        page.tabs(listOf("全键拼音","九键拼音"),if(prefs.getBoolean("nine",false))1 else 0){which->
+            if(busy)return@tabs
+            if(which==1 && ready() && !Engine.nineReady(this)){
+                job{ctx->
+                    check(Engine.begin(ctx,nine=true))
+                    Engine.end()
+                    ctx.prefs.edit().putBoolean("nine",true).apply()
+                    "九键拼音已就绪"
+                }
+            }else set("nine",which==1)
+        }
+        page.heading("输入偏好")
         page.card{
             item("默认语言",value=if(defaultZh)"中文" else "英文"){
                 sheet("默认语言"){dialog->
