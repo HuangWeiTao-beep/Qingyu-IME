@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <string.h>
+#include <stdio.h>
 #include "rime_api.h"
 // Only the single engine worker calls this API. Keep Java text in ordinary UTF-8.
 static RimeApi *api;
@@ -49,13 +50,27 @@ JNIEXPORT jboolean JNICALL FN(reset)(JNIEnv *e,jobject thiz,jboolean active){
     return JNI_TRUE;
 }
 // Positive = X11 keysym, -1 = select, -2 = clear, -3 = refresh, -4 = commit current.
-JNIEXPORT jobjectArray JNICALL FN(step)(JNIEnv *e,jobject thiz,jint key,jint index,jint limit){
+JNIEXPORT jobjectArray JNICALL FN(step)(JNIEnv *e,jobject thiz,jint key,jint index,jint limit,jint caret){
     if(!sid||index<0||limit<0||limit>80)return NULL;
+    // Rime indexes the ASCII input, not the formatted preedit (which can contain spaces).
+    // Apply the cursor and key atomically on the engine thread. Candidate lookup must
+    // include the suffix even if the last edit was in the middle of a syllable.
+    if(caret>=0){
+        const char *raw=api->get_input(sid);
+        if(!raw || (size_t)caret>strlen(raw))return NULL;
+        api->set_caret_pos(sid,(size_t)caret);
+    }
     if(key>0) api->process_key(sid,key,0);
     else if(key==-1)api->select_candidate(sid,index);
     else if(key==-2)api->clear_composition(sid);
     else if(key==-4)api->commit_composition(sid);
-    jobjectArray result=(*e)->NewObjectArray(e,limit+3,(*e)->FindClass(e,"[B"),NULL);
+    size_t pos=api->get_caret_pos(sid);
+    const char *raw=api->get_input(sid);
+    if(caret>=0 && raw && pos<strlen(raw))api->set_caret_pos(sid,strlen(raw));
+    jobjectArray result=(*e)->NewObjectArray(e,limit+4,(*e)->FindClass(e,"[B"),NULL);
+    char offset[32];
+    snprintf(offset,sizeof(offset),"%zu",pos);
+    put(e,result,3,offset);
     RIME_STRUCT(RimeCommit,c);
     if(api->get_commit(sid,&c)){put(e,result,0,c.text);api->free_commit(&c);}
     put(e,result,1,api->get_input(sid));
@@ -67,7 +82,7 @@ JNIEXPORT jobjectArray JNICALL FN(step)(JNIEnv *e,jobject thiz,jint key,jint ind
     RimeCandidateListIterator it={0};
     if(limit && api->candidate_list_begin(sid,&it)){
         for(int i=0;i<limit && api->candidate_list_next(&it);i++)
-            put(e,result,i+3,it.candidate.text);
+            put(e,result,i+4,it.candidate.text);
         api->candidate_list_end(&it);
     }
     return result;

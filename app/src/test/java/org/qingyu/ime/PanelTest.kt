@@ -159,7 +159,7 @@ class PanelTest {
         assertTrue(key("🫠").paint.hasGlyph("🫠"))
         assertEquals(216,Tiles.emoji.values.flatten().distinct().size)
         assertEquals(156,Tiles.symbols.values.sumOf{it.size})
-        tap("最近");assertTrue(texts().any{it.text=="还没有最近使用的表情"})
+        tap("最近");assertTrue(texts().any{it.text=="暂无记录"})
         for((group,data) in Tiles.emoji){
             tap(group);render()
             assertTrue(data.all{s->texts().any{it.text==s}})
@@ -237,5 +237,140 @@ class PanelTest {
         tap("ABC")
         ime.onStartInputView(EditorInfo().apply{inputType=0x81},false)
         tap("符");assertFalse(texts().any{it.text=="颜文字"})
+    }
+
+    @Test fun phraseDialogAndVoice(){
+        ime.zh=false
+        tap("❐");tap("常用语");tap("＋");render("phrase-dark")
+        assertTrue(texts().any{it.text=="新建常用语"})
+        assertTrue(texts().none{it.text=="输入文字…"})
+        val before=bounds(key("a"))
+        ime.frame=Frame(raw="ni",display="ni",choices=listOf("你"))
+        ime.panel.strip();render()
+        assertEquals(before,bounds(key("a")))
+        ime.frame=Frame();ime.panel.strip();render()
+        tap("a");tap("c");ime.draftField!!.setSelection(1);tap("b")
+        assertEquals("abc",ime.draft)
+        tap("⌫");assertEquals("ac",ime.draft)
+        assertEquals("",ime.result)
+        tap("保存");assertEquals("ac",ime.book.phrases.first())
+        key("ac").performLongClick();tap("编辑");tap("d");tap("取消")
+        assertEquals("ac",ime.book.phrases.first())
+        tap("＋");tap("取消");assertEquals("phrases",ime.mode)
+        assertTrue(ime.result.isEmpty())
+        ime.prefs.edit().putInt("theme",1).apply()
+        ime.change("phrases");tap("＋");render("phrase-light")
+        tap("取消");tap("⌨");ime.zh=true
+        tap("语音");render("voice-light")
+        tap("English");assertTrue(ime.voiceEn)
+        tap("普通话");assertFalse(ime.voiceEn)
+        ime.prefs.edit().putInt("theme",2).apply()
+        ime.panel.drawBoard();render("voice-dark")
+        assertFalse(texts().any{it.text.contains("确认上屏")})
+        val session=ime.prepareDictation()!!
+        val partial="""[{"type":"commit","words":[{"text":"周六早上八点出发，记得带水。"}]}]"""
+        session.acceptEvents(partial,false)
+        repeat(15){ime.panel.voiceLevel((it*7%13)/13f,6)}
+        render("voice-listening")
+        texts().first{it.contentDescription=="停止听写并填入输入框"}.performClick()
+        assertEquals("正在收尾",ime.voiceState)
+        assertEquals("",ime.result)
+        val finalEvent="""[{"type":"replace","words":[{"text":"周日早上八点出发，记得带水。"}]}]"""
+        session.acceptEvents(finalEvent,true)
+        session.acceptEvents(finalEvent,true)
+        assertEquals("周日早上八点出发，记得带水。",ime.result)
+        assertTrue(ime.events.isEmpty())
+        assertEquals("keys",ime.mode)
+        assertTrue(ime.voiceText.isEmpty())
+    }
+    @Test fun cancelDuringFinalizationAndDictateAgain(){
+        tap("语音");tap("English")
+        val words="""[{"type":"commit","words":[{"text":"Good"},{"text":"morning"}]}]"""
+        val first=ime.prepareDictation()!!
+        first.acceptEvents(words,false)
+        first.finish()
+        tap("取消")
+        tap("语音");tap("English")
+        val second=ime.prepareDictation()!!
+        first.acceptEvents(words,true)
+        assertTrue(ime.result.isEmpty())
+        second.acceptEvents(words,false)
+        second.finish()
+        second.acceptEvents("[]",true)
+        assertEquals("Good morning",ime.result)
+        assertEquals("keys",ime.mode)
+    }
+    @Test @Config(qualifiers="w800dp-h360dp-land-xhdpi")
+    fun landscapeDialog(){
+        tap("❐");tap("常用语");tap("＋");render("phrase-land")
+        assertTrue(ime.draftField!!.height>=ime.draftField!!.lineHeight)
+        tap("取消");tap("⌨");tap("语音");render("voice-land")
+    }
+    @Test fun spaceDragDoesNotType(){
+        ime.zh=false
+        ime.beginDraft("abcdef",-1);render()
+        val r=bounds(texts().first{it.contentDescription=="空格，长按连续输入"})
+        event(MotionEvent.ACTION_DOWN,r.centerX(),r.centerY())
+        event(MotionEvent.ACTION_MOVE,r.centerX()-64,r.centerY())
+        event(MotionEvent.ACTION_UP,r.centerX()-64,r.centerY())
+        assertEquals(4,ime.draftField!!.selectionEnd)
+        assertEquals("abcdef",ime.draft)
+    }
+
+    @Test fun arrowsRepeatImmediatelyAndStop(){
+        val host=Robolectric.buildActivity(android.app.Activity::class.java).setup()
+        host.get().setContentView(root)
+        val clock=org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        fun waitMs(ms:Long)=clock.idleFor(java.time.Duration.ofMillis(ms))
+        try{
+            tap("‹Ⅰ›");tap("开始选择");waitMs(10)
+            val left=key("⇦")
+            fun dispatch(action:Int){
+                val e=MotionEvent.obtain(0,0,action,left.width/2f,left.height/2f,0)
+                try{left.dispatchTouchEvent(e)}finally{e.recycle()}
+            }
+            dispatch(MotionEvent.ACTION_DOWN)
+            assertEquals(2,ime.events.size)
+            assertTrue(ime.events.all{it.keyCode==KeyEvent.KEYCODE_DPAD_LEFT && it.isShiftPressed})
+            waitMs(410)
+            assertTrue(ime.events.size>=8)
+            val held=ime.events.size
+            dispatch(MotionEvent.ACTION_UP);waitMs(200)
+            assertEquals(held,ime.events.size)
+            dispatch(MotionEvent.ACTION_DOWN);dispatch(MotionEvent.ACTION_CANCEL);waitMs(500)
+            assertEquals(held+2,ime.events.size)
+        }finally{host.pause().stop().destroy()}
+    }
+
+    @Test fun floatingDraftCanMoveAndSurvivesClipboard(){
+        ime.zh=false
+        ime.getSystemService(android.content.ClipboardManager::class.java)
+            .setPrimaryClip(android.content.ClipData.newPlainText("text","周六见"))
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        tap("❐");tap("常用语");tap("＋");render()
+        val card=root.getChildAt(2)
+        assertEquals("新建常用语",card.accessibilityPaneTitle)
+        assertTrue(card.bottom<root.getChildAt(0).top)
+        assertTrue(card.width<root.width)
+        val title=bounds(texts().first{it.text=="新建常用语"})
+        val x=title.centerX();val y=title.centerY()
+        event(MotionEvent.ACTION_DOWN,x,y)
+        event(MotionEvent.ACTION_MOVE,x+15,y+48)
+        event(MotionEvent.ACTION_UP,x+15,y+48)
+        render()
+        assertEquals(48f,card.translationY,1f)
+        tap("❐");tap("周六见");render("phrase-clips")
+        assertEquals("周六见",ime.draft)
+        assertEquals(48f,root.getChildAt(2).translationY,1f)
+        tap("取消")
+        assertEquals("phrases",ime.mode)
+        assertEquals(2,root.childCount)
+        assertEquals("",ime.result)
+    }
+    @Test @Config(qualifiers="w320dp-h600dp-xhdpi")
+    fun smallDraft(){
+        tap("❐");tap("常用语");tap("＋");render("phrase-small")
+        assertTrue(ime.draftField!!.height>=ime.draftField!!.lineHeight)
+        for(name in listOf("保存","取消"))assertEquals(0,key(name).layout.getEllipsisCount(0))
     }
 }

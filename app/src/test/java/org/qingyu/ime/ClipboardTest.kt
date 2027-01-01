@@ -71,8 +71,15 @@ class ClipboardTest {
         ime.prefs.edit().putBoolean("autoClips",true).apply()
         copied("保留");tap("❐");tap("☆")
         copied("常规");tap("清理")
+        assertTrue(ime.book.recent.isEmpty())
+        assertTrue(views().none{it.text=="清空" || it.text=="清空未置顶的记录？"})
+        assertEquals("常规",clipboard.primaryClip!!.getItemAt(0).text)
+        assertEquals("clips",ime.mode)
+        assertEquals("好的谢谢。",ime.book.phrases.first())
+        tap("‹");tap("❐")
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300))
+        assertTrue(ime.book.recent.isEmpty())
         copied("刚复制")
-        tap("清空")
         tap("‹");tap("❐")
         assertEquals(listOf("保留"),ime.book.pins)
         assertEquals(listOf("刚复制"),ime.book.recent)
@@ -199,5 +206,63 @@ class ClipboardTest {
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300))
         assertEquals(listOf("新复制的文字"),ime.book.recent)
         assertEquals("",ime.result)
+    }
+
+    @Test fun pasteWithoutLeavingPanel(){
+        copied("置顶文本")
+        tap("❐");tap("☆")
+        copied("最新文本")
+        val current=button("最新文本")
+        var expected=""
+        for(item in listOf("置顶文本","最新文本","置顶文本","❐","❐")){
+            tap(item);idle()
+            if(item!="❐")expected+=item
+            assertEquals(expected,ime.result)
+            assertEquals("clips",ime.mode)
+            assertTrue(views().none{it.text=="确认上屏"})
+            assertSame(current,button("最新文本"))
+            assertTrue(ime.events.isEmpty())
+        }
+        tap("常用语")
+        repeat(2){tap("好的谢谢。")}
+        assertEquals("phrases",ime.mode)
+        assertEquals(expected+"好的谢谢。好的谢谢。",ime.result)
+    }
+
+    @Test fun allClipboardIconsOpenWithoutWriting(){
+        copied("剪贴内容")
+        fun open(){
+            assertEquals("打开剪贴板",button("❐").contentDescription)
+            tap("❐")
+            assertEquals("clips",ime.mode)
+            assertEquals("",ime.result)
+            assertTrue(ime.events.isEmpty())
+        }
+        open();open();tap("常用语");open();tap("‹")
+        tap("123");open();tap("‹");assertEquals("numbers",ime.mode)
+        tap("ABC");tap("‹Ⅰ›");open();tap("常用语");tap("＋")
+        tap("a");open();assertEquals("a",ime.draft)
+        tap("剪贴内容");tap("剪贴内容")
+        assertEquals("a剪贴内容剪贴内容",ime.draft)
+        assertEquals("",ime.result)
+        ime.onKeyDown(KeyEvent.KEYCODE_BACK,KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_BACK))
+        assertEquals("keys",ime.mode)
+        tap("保存")
+        assertEquals("a剪贴内容剪贴内容",ime.book.phrases.first())
+        assertEquals("",ime.result)
+        tap("‹");assertEquals("edit",ime.mode)
+        tap("粘贴");assertEquals("剪贴内容",ime.result)
+    }
+    @Test fun clearDoesNotReimportOldSystemClip(){
+        val stamp=System.currentTimeMillis()-1000
+        copied("旧条目")
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod<Unit>(
+            clipboard.primaryClip!!.description,"setTimestamp",
+            org.robolectric.util.ReflectionHelpers.ClassParameter.from(Long::class.javaPrimitiveType,stamp))
+        tap("❐");tap("清理")
+        val seen=mutableListOf<String>()
+        val fresh=ClipMonitor(ime){seen.add(it)}
+        fresh.start()
+        try{fresh.resume();assertTrue(seen.isEmpty())}finally{fresh.stop()}
     }
 }

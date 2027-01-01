@@ -8,6 +8,7 @@ import android.os.*
 import android.text.InputType
 import android.view.*
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.BaseInputConnection
 import android.widget.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -28,31 +29,47 @@ open class Keyboard:InputMethodService(){
     var preeditShown=false
         private set
     private var composingTarget:android.view.inputmethod.InputConnection?=null
+    private val target get()=draftField?.connection ?: currentInputConnection
+    private var spanStart=-1
+    private var cursor=0
+    private var updating=false
+    private fun resetSpan(){
+        composingTarget=null;preeditShown=false;spanStart=-1;cursor=0
+    }
     private fun finishPreedit(){
         val ic=composingTarget
-        if(preeditShown && ic!=null && ic===currentInputConnection){
+        if(preeditShown && ic!=null && ic===target){
             ic.setComposingText("",1)
             ic.finishComposingText()
         }
-        composingTarget=null;preeditShown=false
+        resetSpan()
     }
     private fun display(next:Frame){
-        if(draft!=null){write(next.commit);return}
-        val ic=currentInputConnection?:return
+        val ic=target?:return
+        updating=true
         ic.beginBatchEdit()
         try{
             if(next.commit.isNotEmpty()){
                 ic.commitText(next.commit,1)
-                composingTarget=null;preeditShown=false
+                resetSpan()
             }
             if(next.raw.isNotEmpty()){
-                preeditShown=ic.setComposingText(next.display.ifBlank{next.raw},1)
+                preeditShown=ic.setComposingText(next.spelling,1)
                 composingTarget=if(preeditShown)ic else null
+                cursor=next.caret.coerceIn(0,next.raw.length)
+                draftField?.let{spanStart=BaseInputConnection.getComposingSpanStart(it.text)}
+                if(preeditShown && spanStart>=0 && cursor<next.raw.length){
+                    val pos=spanStart+next.visualOffset(cursor)
+                    ic.setSelection(pos,pos)
+                }
             }else finishPreedit()
-        }finally{ic.endBatchEdit()}
+        }finally{ic.endBatchEdit();updating=false}
     }
-    var draft:String?=null
-    var editingPhrase:Int?=null
+    var draftField:DraftField?=null
+        private set
+    val draft get()=draftField?.text?.toString()
+    var editingPhrase=-1
+        private set
     var voiceText=""
     var voiceState=""
     var recognition:Dictation?=null
@@ -69,7 +86,19 @@ open class Keyboard:InputMethodService(){
     }
     var libraryOrigin="keys"
         private set
-    fun closeLibrary()=change(libraryOrigin)
+    private var draftOrigin="keys"
+    fun openClipboard(){
+        if(secure || !active || mode=="clips")return
+        finishThen{change("clips")}
+    }
+    fun closeLibrary()=change(if(draftField!=null)draftOrigin else libraryOrigin)
+    fun clearHistory(){
+        if(!active || secure || mode!="clips")return
+        // Keep the current system copy out of history after a service restart.
+        prefs.edit().putLong("clipSince",System.currentTimeMillis()).apply()
+        book.recent.clear()
+        panel.drawBoard()
+    }
     private val screenState=object:BroadcastReceiver(){
         override fun onReceive(context:Context,intent:Intent){
             if(intent.action==Intent.ACTION_USER_PRESENT){monitor.resume();return}
@@ -79,7 +108,7 @@ open class Keyboard:InputMethodService(){
             if(active){
                 generation++;pending.clear();waiting=false
                 finishPreedit();frame=Frame()
-                draft=null;editingPhrase=null;shift.clear();selecting=false
+                draftField=null;editingPhrase=-1;shift.clear();selecting=false
                 if(zh||engine)worker.execute{Engine.input(-2,0,0)}
                 change("keys")
             }
@@ -126,7 +155,7 @@ open class Keyboard:InputMethodService(){
         finishPreedit();generation++;pending.clear();waiting=false;active=false
         recognition?.close();recognition=null
         frame=Frame();engine=false;shift.clear();selecting=false;selected=false
-        draft=null;editingPhrase=null;voiceText="";mode="keys";secure=true;zh=false
+        draftField=null;editingPhrase=-1;voiceText="";mode="keys";secure=true;zh=false
         if(::panel.isInitialized)panel.stop()
         worker.execute{Engine.end()}
     }
@@ -176,8 +205,29 @@ open class Keyboard:InputMethodService(){
     override fun onDestroy(){monitor.stop();unregisterReceiver(screenState);exit();super.onDestroy()}
     override fun onUnbindInput(){exit();super.onUnbindInput()}
     override fun onEvaluateFullscreenMode()=false
+    override fun onComputeInsets(outInsets:Insets){
+        super.onComputeInsets(outInsets)
+        // Only the keyboard resizes the host. The editor floats in the IME layer above it.
+        if(::panel.isInitialized && draftField!=null)panel.applyFloatingInsets(outInsets)
+    }
     override fun onUpdateSelection(oldSelStart:Int,oldSelEnd:Int,newSelStart:Int,newSelEnd:Int,candidatesStart:Int,candidatesEnd:Int){
         super.onUpdateSelection(oldSelStart,oldSelEnd,newSelStart,newSelEnd,candidatesStart,candidatesEnd)
+        if(active && !updating && draftField==null && preeditShown && composingTarget===currentInputConnection){
+            if(candidatesStart>=0 && candidatesEnd-candidatesStart==frame.spelling.length &&
+                newSelStart==newSelEnd && newSelEnd in candidatesStart..candidatesEnd){
+                spanStart=candidatesStart
+                cursor=frame.rawOffset(newSelEnd-candidatesStart)
+            }else if(spanStart>=0 && newSelStart>=0 && (candidatesStart<0 ||
+                newSelStart !in spanStart..spanStart+frame.spelling.length ||
+                newSelEnd !in spanStart..spanStart+frame.spelling.length)){
+                // The editor moved outside our span. Keep its text and release the old session.
+                resetSpan();frame=Frame()
+                currentInputConnection?.finishComposingText()
+                generation++;pending.clear();waiting=false
+                worker.execute{Engine.input(-2,0,0)}
+                if(mode=="candidates")change("keys") else panel.strip()
+            }
+        }
         val now=newSelStart>=0 && newSelEnd!=newSelStart
         if(now!=selected){selected=now;if(active&&mode=="edit")panel.selection()}
     }
@@ -192,7 +242,9 @@ open class Keyboard:InputMethodService(){
         if(mode=="edit"&&to!="edit")selecting=false
         mainThread.removeCallbacks(rereadClipboard)
         if(to=="clips"){
-            if(mode=="keys" || mode=="numbers" || mode=="edit")libraryOrigin=mode
+            if(mode!="clips" && mode!="phrases"){
+                if(draftField!=null)draftOrigin=mode else libraryOrigin=mode
+            }
             monitor.sync()
             // Clipboard access may lag the window focus handoff. One bounded retry, no polling.
             mainThread.postDelayed(rereadClipboard,250)
@@ -202,11 +254,7 @@ open class Keyboard:InputMethodService(){
     }
     fun write(text:String){
         if(!active || text.isEmpty())return
-        val draftText=draft
-        if(draftText!=null){
-            if(draftText.length+text.length<=12000)draft=draftText+text
-            panel.strip()
-        }else currentInputConnection?.commitText(text,1)
+        target?.commitText(text,1)
     }
     private fun send(code:Int,expand:Boolean=false,ctrl:Boolean=false){
         val ic=currentInputConnection?:return
@@ -217,11 +265,32 @@ open class Keyboard:InputMethodService(){
     fun arrow(code:Int){if(!secure)send(code,selecting)}
     fun jump(end:Boolean){if(!secure)send(if(end)KeyEvent.KEYCODE_MOVE_END else KeyEvent.KEYCODE_MOVE_HOME,selecting,true)}
     private fun erase(){
-        val s=draft
-        if(s==null)send(KeyEvent.KEYCODE_DEL)
-        else if(s.isNotEmpty()){
-            val it=android.icu.text.BreakIterator.getCharacterInstance()
-            it.setText(s);it.last();draft=s.take(it.previous().coerceAtLeast(0));panel.strip()
+        draftField?.erase() ?: send(KeyEvent.KEYCODE_DEL)
+    }
+    private fun syncDraftCursor(){
+        val field=draftField?:return
+        if(preeditShown && spanStart>=0)
+            cursor=frame.rawOffset((field.selectionEnd-spanStart).coerceIn(0,frame.spelling.length))
+    }
+    fun moveHorizontal(direction:Int)=enqueue{
+        if(frame.raw.isNotEmpty()){
+            syncDraftCursor()
+            if(spanStart<0 && draftField==null){
+                send(if(direction<0)KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
+            }else if(spanStart>=0){
+                cursor=(cursor+direction).coerceIn(0,frame.raw.length)
+                val pos=spanStart+frame.visualOffset(cursor)
+                target?.setSelection(pos,pos)
+            }
+        }else{
+            val field=draftField
+            if(field==null)send(if(direction<0)KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
+            else {
+                val it=android.icu.text.BreakIterator.getCharacterInstance()
+                it.setText(field.text.toString())
+                val next=if(direction<0)it.preceding(field.selectionEnd) else it.following(field.selectionEnd)
+                if(next>=0)field.setSelection(next)
+            }
         }
     }
     // Serialize dependent key actions, but never wait for JNI on the UI thread.
@@ -233,18 +302,22 @@ open class Keyboard:InputMethodService(){
     private fun drain(){while(!waiting && pending.isNotEmpty())pending.removeFirst().invoke()}
     private fun request(code:Int,index:Int=0,literal:String?=null,after:()->Unit={}){
         val token=generation
+        val edits=code in 'a'.code..'z'.code || code==39 || code==0xff08
+        if(edits)syncDraftCursor()
+        if(code==0xff08 && cursor==0 && frame.raw.isNotEmpty())return
+        val caret=if(edits && cursor<frame.raw.length)cursor else -1
         val limit=if(mode=="candidates"||code==-3)80 else 10
         waiting=true
         worker.execute{
-            val next=runCatching{Engine.input(code,index,limit)}.getOrNull()
+            val next=runCatching{Engine.input(code,index,limit,caret)}.getOrNull()
             mainThread.post{
                 if(token!=generation)return@post
                 if(next==null){
                     finishPreedit();engine=false;zh=false;frame=Frame();notice("中文引擎不可用")
                     change("keys")
                 }else{
-                    frame=next
-                    display(if(literal!=null)next.copy(commit=literal) else next)
+                    frame=if(code==-3)next.copy(caret=cursor) else next
+                    if(code!=-3)display(if(literal!=null)next.copy(commit=literal) else next)
                     if(mode=="candidates" && code!=-3)change("keys") else panel.strip()
                     after()
                 }
@@ -274,7 +347,7 @@ open class Keyboard:InputMethodService(){
     fun space()=enqueue{if(frame.raw.isNotEmpty())request(32) else write(" ")}
     fun enter()=enqueue{
         if(frame.raw.isNotEmpty())request(0xff0d)
-        else if(draft!=null)write("\n")
+        else if(draftField!=null)write("\n")
         else if(!sendDefaultEditorAction(true))send(KeyEvent.KEYCODE_ENTER)
     }
     fun toggleLang()=enqueue{
@@ -287,22 +360,24 @@ open class Keyboard:InputMethodService(){
         // Read the raw sequence after pending keys. Clear Rime without selecting or learning a word.
         if(zh && raw.isNotEmpty())request(-2,literal=raw){switch()} else switch()
     }
-    fun beginDraft(value:String,phrase:Int?){
-        editingPhrase=phrase;draft=value;change("keys")
+    fun beginDraft(value:String,phrase:Int){
+        if(secure || !active || draftField!=null)return
+        editingPhrase=phrase;draftField=DraftField(this,value);change("keys")
     }
     fun endDraft(save:Boolean)=enqueue{
-        val done={
+        if(draftField==null)return@enqueue
+        val done=fun(){
             val t=draft.orEmpty()
             val pos=editingPhrase
-            draft=null;editingPhrase=null
-            if(pos==null){if(save)write(t);change("keys")}
-            else {
-                if(save&&t.isNotBlank()){
-                    if(pos<0)book.phrases.add(0,t) else book.phrases[pos]=t
-                    saveBook()
-                }
-                change("phrases")
+            if(save && t.isBlank()){notice("请先输入文字");return}
+            draftField=null;editingPhrase=-1
+            // Discard key taps queued for the closed dialog, never forward them to the host.
+            pending.clear()
+            if(save){
+                if(pos<0)book.phrases.add(0,t) else book.phrases[pos]=t
+                saveBook()
             }
+            change("phrases")
         }
         if(frame.raw.isNotEmpty())request(if(save)-4 else -2,after=done) else done()
     }
@@ -329,22 +404,41 @@ open class Keyboard:InputMethodService(){
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED||!voiceReady(voiceEn)){
             notice("请先导入模型并授权麦克风");settings();return
         }
-        voiceText="";voiceState="正在加载"
+        prepareDictation()?.start()
+    }
+    internal fun prepareDictation():Dictation?{
+        if(!active || secure || mode!="voice" || recognition!=null || draftField!=null)return null
+        val editor=currentInputConnection?:return null
         val token=generation
-        recognition=Dictation(this,voiceEn){state,text,done->
-            if(active&&token==generation&&mode=="voice"){
-                voiceText=text;voiceState=state
+        voiceText="";voiceState="正在加载"
+        lateinit var session:Dictation
+        session=Dictation(this,voiceEn){state,text,done->
+            if(active && token==generation && mode=="voice" && recognition===session){
                 if(done)recognition=null
-                panel.voiceUpdate()
+                if(secure || currentInputConnection!==editor){
+                    change("keys")
+                }else if(done && text.isNotBlank()){
+                    // Commit only the final transcript, once. Do not invoke the editor's send action.
+                    if(!editor.commitText(text,1))notice("当前输入框无法插入听写内容")
+                    change("keys")
+                }else{
+                    voiceText=if(done)"" else text
+                    voiceState=state
+                    panel.voiceUpdate()
+                }
             }
         }
-        panel.drawBoard();recognition?.start()
+        session.meter={level,seconds->panel.voiceLevel(level,seconds)}
+        recognition=session
+        panel.drawBoard()
+        return session
     }
     override fun onKeyDown(keyCode:Int,event:KeyEvent):Boolean{
         if(keyCode==KeyEvent.KEYCODE_BACK && active){
             if(frame.raw.isNotEmpty()){clearSpelling();return true}
-            if(draft!=null){endDraft(false);return true}
-            if(mode!="keys"){change(if(mode in listOf("clips","phrases"))libraryOrigin else "keys");return true}
+            if(mode=="clips" || mode=="phrases"){closeLibrary();return true}
+            if(draftField!=null && mode=="keys"){endDraft(false);return true}
+            if(mode!="keys"){change("keys");return true}
         }
         return super.onKeyDown(keyCode,event)
     }

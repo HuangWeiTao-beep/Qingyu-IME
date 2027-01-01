@@ -36,7 +36,7 @@ class Face(ctx:Context):TextView(ctx){
         c.save()
         c.translate(x,y)
         if(circle){
-            c.drawCircle(0f,0f,minOf(height*.45f,width*.48f,side*.9f),Paint(Paint.ANTI_ALIAS_FLAG).apply{color=0xff0d8b7c.toInt()})
+            c.drawCircle(0f,0f,minOf(height*.45f,width*.48f,side*.9f),Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Colors.ACCENT})
         }
         if(island){
             val label="青屿"
@@ -48,7 +48,7 @@ class Face(ctx:Context):TextView(ctx){
             c.translate(start+side/2,0f)
         }
         c.rotate(angle)
-        img.setTint(if(island)0xff098577.toInt() else currentTextColor)
+        img.setTint(if(island)Colors.ACCENT else currentTextColor)
         img.setBounds(-side/2,-side/2,side/2,side/2)
         img.draw(c)
         c.restore()

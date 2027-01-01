@@ -50,6 +50,7 @@ class VoiceService:Service(){
 
 class Dictation(private val ctx:Context,private val english:Boolean,
                 private val show:(String,String,Boolean)->Unit):ServiceConnection{
+    var meter:((Float,Int)->Unit)?=null
     @Volatile private var closed=false
     @Volatile private var stop=false
     private var bound=false
@@ -89,17 +90,22 @@ class Dictation(private val ctx:Context,private val english:Boolean,
                 LOAD->{mainThread.removeCallbacks(timeout);if(!stop)record() else close()}
                 PCM,FINISH->{
                     if(msg.what==PCM)backlog.addAndGet(-msg.arg2)
-                    update(msg.data.getString("events","[]"))
-                    if(msg.what==FINISH){
-                        close()
-                        show(if(fixed.isBlank())"未识别到语音" else "请确认转写",fixed.toString(),true)
-                    }else if(!stop)show("正在听写",fixed.toString()+provisional,false)
+                    acceptEvents(msg.data.getString("events","[]"),msg.what==FINISH)
                 }
                 else->fail("语音引擎不可用")
             }
         }catch(_:Exception){fail("无法解析转写结果")}
         true
     })
+    // Only FINISH finalizes an utterance. Streaming commits may still be replaced.
+    internal fun acceptEvents(events:String,finished:Boolean){
+        if(closed)return
+        update(events)
+        if(finished){
+            close()
+            show(if(fixed.isBlank())"未识别到语音" else "听写完成",fixed.toString(),true)
+        }else if(!stop)show("正在听写",fixed.toString()+provisional,false)
+    }
     private fun send(code:Int,pcm:ShortArray?=null):Boolean{
         if(closed&&code!=RELEASE)return false
         val target=remote?:return false
@@ -123,7 +129,7 @@ class Dictation(private val ctx:Context,private val english:Boolean,
     private fun fail(reason:String){if(!closed){close();show(reason,"",true)}}
     fun close(){
         if(closed)return
-        closed=true;stop=true;mainThread.removeCallbacks(timeout)
+        closed=true;stop=true;meter=null;mainThread.removeCallbacks(timeout)
         send(RELEASE)
         if(bound)runCatching{ctx.unbindService(this)}
         bound=false;remote=null
@@ -135,7 +141,6 @@ class Dictation(private val ctx:Context,private val english:Boolean,
     }
     @SuppressLint("MissingPermission")
     private fun record(){
-        show("正在听写","",false)
         thread(name="Qingyu-PCM"){
             var mic:AudioRecord?=null
             try{
@@ -149,12 +154,18 @@ class Dictation(private val ctx:Context,private val english:Boolean,
                 if(closed)return@thread
                 mic.startRecording()
                 check(mic.recordingState==AudioRecord.RECORDSTATE_RECORDING)
+                mainThread.post{if(!closed && !stop)show("正在听写","",false)}
                 val frame=ShortArray(1600)
                 val start=SystemClock.elapsedRealtime()
                 while(!closed && !stop && SystemClock.elapsedRealtime()-start<30000){
                     val n=mic.read(frame,0,frame.size,AudioRecord.READ_NON_BLOCKING)
                     check(n>=0 && mic.activeRecordingConfiguration?.isClientSilenced!=true)
                     if(n>0){
+                        var energy=0.0
+                        for(i in 0 until n)energy+=frame[i].toDouble()*frame[i]
+                        val level=(kotlin.math.ln(1+kotlin.math.sqrt(energy/n)/80)/4.5).toFloat()
+                        val elapsed=((SystemClock.elapsedRealtime()-start)/1000).toInt()
+                        mainThread.post{if(!closed && !stop)meter?.invoke(level,elapsed)}
                         check(backlog.addAndGet(n)<=32000)
                         check(send(PCM,frame.copyOf(n)))
                     }

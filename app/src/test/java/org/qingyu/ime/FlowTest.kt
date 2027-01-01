@@ -14,7 +14,15 @@ import java.io.File
 
 class Probe:Keyboard(){
     val field by lazy{EditText(this)}
-    private val connection by lazy { BaseInputConnection(field,true) }
+    val events=mutableListOf<KeyEvent>()
+    private val connection by lazy {
+        object:BaseInputConnection(field,true){
+            override fun sendKeyEvent(event:KeyEvent):Boolean{
+                events.add(event)
+                return true
+            }
+        }
+    }
     override fun getCurrentInputConnection():InputConnection=connection
     val result get()=connection.editable.toString()
 }

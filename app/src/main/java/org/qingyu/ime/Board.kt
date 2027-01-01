@@ -1,7 +1,6 @@
 package org.qingyu.ime
 
 import android.annotation.SuppressLint
-import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -31,7 +30,9 @@ class Board(val ime:Keyboard){
     private var aux=0
     private var teal=0
     private var gray=0
-    private val accent=0xff098579.toInt()
+    private val accent=Colors.ACCENT
+    private lateinit var colors:Colors
+    private var dialog:LinearLayout?=null
     private var bar:LinearLayout?=null
     private var tools:LinearLayout?=null
     private var abc=mutableMapOf<Char,TextView>()
@@ -40,6 +41,8 @@ class Board(val ime:Keyboard){
     private var cut:TextView?=null
     private var voiceStatus:TextView?=null
     private var voiceDraft:TextView?=null
+    private var meter:SpeechMeter?=null
+    private var transcript:ScrollView?=null
     private var lastVoiceMode=""
     private var repeat:Runnable?=null
     private var spaceKey:TextView?=null
@@ -107,21 +110,12 @@ class Board(val ime:Keyboard){
         v.setOnClickListener{go()}
         add(v,w,if(keys && gap==2)0 else dp(gap));return v
     }
-    private fun palette(edit:Boolean){
-        val dark=when(ime.prefs.getInt("theme",0)){
-            1->false;2->true
-            else->ime.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK==Configuration.UI_MODE_NIGHT_YES
-        }
-        fun tone(day:String,night:String)=Color.parseColor("#"+if(dark)night else day)
-        bg=if(edit)tone("e5e6e8","20262a") else tone("e0eeeb","152729")
-        aux=if(edit)tone("cdced0","424b51") else tone("c4dad6","405c5e")
-        fg=if(edit)tone("53565a","f3f3f3") else tone("1e322f","f1faf8")
-        key=tone("ffffff","314749")
-        gray=tone("677973","acc1bb")
-        teal=tone("007166","76dfcd")
-        toolColor=tone("355650","c3d8d5");dim=tone("708582","a2bbb6");shade=tone("AEC7C2","0E1B1C")
-        root.background=round(bg,0).apply{
-            if(!edit&&!small){val radius=u(5.2f).toFloat();cornerRadii=floatArrayOf(radius,radius,radius,radius,0f,0f,0f,0f)}
+    private fun palette(){
+        colors=Colors(ime)
+        bg=colors.surface;aux=colors.secondary;fg=colors.ink;key=colors.card
+        gray=colors.muted;teal=colors.teal;toolColor=colors.tools;dim=gray;shade=colors.shade
+        box.background=round(bg,0).apply{
+            if(!small){val radius=u(5.2f).toFloat();cornerRadii=floatArrayOf(radius,radius,radius,radius,0f,0f,0f,0f)}
         }
     }
     init{
@@ -130,19 +124,22 @@ class Board(val ime:Keyboard){
     }
     fun stop(){
         repeat?.let{mainThread.removeCallbacks(it)};repeat=null;tip.visibility=View.GONE
-
+        dialog?.let{root.removeView(it)}
+        dialog=null
     }
     fun drawBoard(){
         inSheet=false
         stop()
         box.removeAllViews();abc.clear();caps=null;copy=null;cut=null;bar=null;tools=null
-        voiceStatus=null;voiceDraft=null
-        val edit=ime.mode in listOf("edit","clips","phrases")
+        voiceStatus=null;voiceDraft=null;meter=null;transcript=null
         small=metrics.widthPixels>metrics.heightPixels || metrics.widthPixels<dp(348)
-        palette(edit)
-        val ratio=if(keys).82f else .87f
-        h=min(dp(if(keys)336 else 350),min((metrics.widthPixels*ratio).toInt(),(metrics.heightPixels*.52f).toInt())).coerceAtLeast(dp(176))
-        box.layoutParams=FrameLayout.LayoutParams(-1,h)
+        palette()
+        val ratio=.82f
+        h=min(dp(336),min((metrics.widthPixels*ratio).toInt(),(metrics.heightPixels*.52f).toInt())).coerceAtLeast(dp(176))
+        val field=ime.draftField
+        val floatingHeight=if(field==null)0 else min(dp(170),(metrics.heightPixels*.31f).toInt())
+        val gap=if(field==null)0 else dp(if(small)6 else 12)
+        box.layoutParams=FrameLayout.LayoutParams(-1,h).apply{topMargin=floatingHeight+2*gap}
         val side=if(keys)u(.45f) else dp(3)
         box.setPadding(side,0,side,if(keys&&!small)u(3.6f) else dp(3))
         when(ime.mode){
@@ -153,6 +150,71 @@ class Board(val ime:Keyboard){
             "candidates"->expanded()
             else->keyboard()
         }
+        if(field!=null)draftWindow(field,floatingHeight,gap)
+    }
+    fun applyFloatingInsets(out:android.inputmethodservice.InputMethodService.Insets){
+        val window=dialog?:return
+        if(!root.isAttachedToWindow || window.width==0)return
+        val xy=IntArray(2)
+        box.getLocationInWindow(xy)
+        out.contentTopInsets=xy[1]
+        out.visibleTopInsets=xy[1]
+        out.touchableInsets=android.inputmethodservice.InputMethodService.Insets.TOUCHABLE_INSETS_REGION
+        out.touchableRegion.set(xy[0],xy[1],xy[0]+box.width,xy[1]+box.height)
+        window.getLocationInWindow(xy)
+        out.touchableRegion.op(xy[0],xy[1],xy[0]+window.width,xy[1]+window.height,android.graphics.Region.Op.UNION)
+    }
+    @SuppressLint("ClickableViewAccessibility")
+    private fun draftWindow(field:DraftField,height:Int,gap:Int){
+        val title=if(ime.editingPhrase<0)"新建常用语" else "编辑常用语"
+        val compact=height<dp(135)
+        val card=col().apply{
+            background=round(key,20).apply{setStroke(1,aux)}
+            elevation=dp(6).toFloat()
+            accessibilityPaneTitle=title
+            isClickable=true
+            setPadding(dp(10),0,dp(10),dp(if(compact)7 else 12))
+        }
+        dialog=card
+        val width=min(dp(382),(metrics.widthPixels*.9f).roundToInt())
+        root.addView(card,FrameLayout.LayoutParams(width,height,Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply{topMargin=gap})
+        fun move(x:Float,y:Float){
+            val left=(root.width-card.width)/2f
+            val maxX=(left-dp(3)).coerceAtLeast(0f)
+            val maxY=(root.height-card.height-gap-dp(3)).toFloat().coerceAtLeast(0f)
+            field.offsetX=x.coerceIn(-maxX,maxX)
+            field.offsetY=y.coerceIn(-gap*.75f,maxY)
+            card.translationX=field.offsetX;card.translationY=field.offsetY
+        }
+        card.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->move(field.offsetX,field.offsetY)}
+        val head=row()
+        card.addView(head,LinearLayout.LayoutParams(-1,dp(if(compact)42 else 56)))
+        head.btn("取消",color=gray){ime.endDraft(false)}
+        val handle=col()
+        handle.addView(View(ime).apply{background=round(aux,3)},LinearLayout.LayoutParams(dp(36),dp(4)))
+        handle.addView(label(title,17).apply{setTypeface(typeface,Typeface.BOLD)},LinearLayout.LayoutParams(-1,dp(if(compact)29 else 34)))
+        head.add(handle,2.1f)
+        var dx=0f;var dy=0f
+        handle.setOnTouchListener{_,event->
+            when(event.actionMasked){
+                MotionEvent.ACTION_DOWN->{dx=event.rawX-field.offsetX;dy=event.rawY-field.offsetY}
+                MotionEvent.ACTION_MOVE->move(event.rawX-dx,event.rawY-dy)
+                MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->root.requestLayout()
+            }
+            true
+        }
+        head.btn("保存",fill=accent,color=Color.WHITE,gap=if(compact)4 else 8,r=20){ime.endDraft(true)}
+        (field.parent as? ViewGroup)?.removeView(field)
+        field.apply{
+            hint="输入常用语"
+            setTextColor(fg);setHintTextColor(gray)
+            background=round(bg,13)
+            gravity=Gravity.TOP or Gravity.START
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP,16f)
+            setPadding(dp(12),dp(if(compact)6 else 12),dp(12),dp(4))
+        }
+        card.add(field)
+        field.requestFocus()
     }
     private fun preview(v:View,s:String,choice:Int=0){
         if(ime.secure)return
@@ -171,7 +233,8 @@ class Board(val ime:Keyboard){
         tip.visibility=View.VISIBLE
     }
     @SuppressLint("ClickableViewAccessibility")
-    private fun touch(v:View,alt:String?=null,hold:(()->Unit)?=null){
+    private fun touch(v:View,alt:String?=null,hold:(()->Unit)?=null,arrow:Boolean=false,space:Boolean=false){
+        var sliding=false
         var x=0f;var y=0f;var repeated=false
         var last=Swipe.LETTER
         var gesture=Gesture(dp(18).toFloat())
@@ -195,17 +258,18 @@ class Board(val ime:Keyboard){
         v.setOnTouchListener{_,e->
             when(e.actionMasked){
                 MotionEvent.ACTION_DOWN->{
-                    end();x=e.x;y=e.y;repeated=false;last=Swipe.LETTER;v.alpha=.7f
+                    end();x=e.x;y=e.y;sliding=false;repeated=arrow;last=Swipe.LETTER;v.alpha=.7f
                     gesture=Gesture(dp(18).toFloat())
+                    if(arrow)v.performClick()
                     if(alt!=null)preview(v,(v as TextView).text.toString())
                     if(hold!=null){
                         repeat=object:Runnable{
                             override fun run(){
                                 if(!v.isAttachedToWindow || repeat!==this)return
-                                repeated=true;hold();if(repeat===this)mainThread.postDelayed(this,80)
+                                repeated=true;hold();if(repeat===this)mainThread.postDelayed(this,if(arrow)42 else 80)
                             }
                         }
-                        mainThread.postDelayed(repeat!!,395)
+                        mainThread.postDelayed(repeat!!,if(arrow)255 else 395)
                     }
                 }
                 MotionEvent.ACTION_MOVE,MotionEvent.ACTION_UP->{
@@ -213,6 +277,12 @@ class Board(val ime:Keyboard){
                         // Fast swipes can cross the threshold between two dispatched frames.
                         for(i in 0 until e.historySize)move(e.getHistoricalX(i),e.getHistoricalY(i))
                         move(e.x,e.y)
+                    }else if(space && !ime.secure && (sliding || (!repeated && abs(e.x-x)>=dp(12) && abs(e.x-x)>abs(e.y-y)))){
+                        if(!sliding){end();repeated=true;sliding=true}
+                        val step=dp(10).coerceAtLeast(1)
+                        val steps=((e.x-x)/step).toInt().coerceIn(-24,24)
+                        repeat(abs(steps)){ime.moveHorizontal(steps.sign)}
+                        x+=steps*step
                     }else if(abs(e.x-x)>v.width||abs(e.y-y)>v.height){end();repeated=true}
                     if(e.actionMasked==MotionEvent.ACTION_UP){
                         end()
@@ -256,13 +326,14 @@ class Board(val ime:Keyboard){
     }
     private fun LinearLayout.spaceButton(weight:Float,size:Int,gap:Int):TextView{
         val space=btn("空格",weight,size,key,dim,gap,hint="空格，长按连续输入"){ime.space()}
-        touch(space,hold={ime.space()})
+        touch(space,hold={ime.space()},space=true)
         return space
     }
     private fun keyboard(){
         val num=ime.mode=="numbers"
-        bar=row().also{box.add(it,.92f)}
-        tools=row().also{box.add(it,.92f)}
+        val toolbarHeight=((h-box.paddingBottom)*.92f/4.92f).toInt()
+        bar=row().also{box.addView(it,LinearLayout.LayoutParams(-1,toolbarHeight))}
+        tools=row().also{box.addView(it,LinearLayout.LayoutParams(-1,toolbarHeight))}
         strip()
         val lines=if(num)listOf("1234567890","@#￥%&-+()","*!?：/.") else listOf("qwertyuiop","asdfghjkl","zxcvbnm")
         val marks=if(ime.zh)"1234567890@#￥%&-+（）！？、：；“”" else "1234567890@#$%&-+()!?/:;_="
@@ -287,7 +358,7 @@ class Board(val ime:Keyboard){
         val comma=if(ime.zh)"，" else ","
         val dot=if(ime.zh)"。" else "."
         bottom.keycap(comma,if(ime.zh)"…" else "<",.9f){ime.text(comma)}
-        val shortcut=!ime.secure && ime.draft==null
+        val shortcut=!ime.secure && ime.draftField==null
         spaceKey=bottom.spaceButton(if(shortcut)2.33f else 3.33f,14,2)
         bottom.keycap(dot,if(ime.zh)"～" else ">",.9f){ime.text(dot)}
         bottom.btn(if(ime.zh)"中/英" else "英/中",1.32f,16,aux,gap=2){ime.toggleLang()}.apply{
@@ -295,7 +366,7 @@ class Board(val ime:Keyboard){
         }
         letters()
         if(shortcut){
-            val clip=bottom.btn("❐",1f,fill=aux,gap=2,hint="剪贴板与常用语"){ime.finishThen{ime.change("clips")}}
+            val clip=bottom.clipButton(fill=aux,gap=2)
             (clip as Face).art(R.drawable.ic_pages,u(5.8f))
         }
         bottom.btn("↵",1.5f,24,accent,Color.WHITE,2,hint="回车"){ime.enter()}
@@ -307,9 +378,8 @@ class Board(val ime:Keyboard){
         // Candidates and tools share a single slot. Typing must not move the keys.
         val f=ime.frame
         val composing=f.raw.isNotEmpty()
-        val showBar=composing || ime.draft!=null
-        a.visibility=if(showBar)View.VISIBLE else View.GONE
-        b.visibility=if(showBar)View.GONE else View.VISIBLE
+        a.visibility=if(composing)View.VISIBLE else View.GONE
+        b.visibility=if(composing)View.GONE else View.VISIBLE
         a.setPadding(dp(4),0,dp(4),0)
         if(composing){
             val scroll=HorizontalScrollView(ime)
@@ -319,7 +389,7 @@ class Board(val ime:Keyboard){
             a.add(scroll,6f)
             f.choices.forEachIndexed{i,s->
                 val tv=label(s,19,if(i==0)teal else fg)
-                if(i==0){tv.background=round(if(fg< -8000000)0xffc0e6de.toInt() else 0xff225650.toInt(),9);tv.setTypeface(tv.typeface,Typeface.BOLD)}
+                if(i==0){tv.background=round(colors.highlight,9);tv.setTypeface(tv.typeface,Typeface.BOLD)}
                 tv.setPadding(dp(11),0,dp(11),0);tv.setOnClickListener{ime.pick(i,f)}
                 r.addView(tv,LinearLayout.LayoutParams(-2,if(small)-1 else u(9.4f)))
             }
@@ -327,12 +397,11 @@ class Board(val ime:Keyboard){
             a.btn("⌄",1.1f,sz=21,hint="展开候选"){ime.expand()}
             return
         }
-        if(ime.draft!=null){
-            a.add(label(ime.draft!!.ifEmpty{"输入文字…"},15).apply{ellipsize=TextUtils.TruncateAt.START},4f)
-            a.btn("☺",color=toolColor,hint="表情"){openTiles(true)}
-            a.btn("粘贴"){ime.paste()}
-            a.btn("取消"){ime.endDraft(false)}
-            a.btn(if(ime.editingPhrase==null)"上屏" else "保存",color=teal){ime.endDraft(true)}
+        if(ime.draftField!=null){
+            b.btn("☺",color=toolColor,hint="表情"){ime.finishThen{openTiles(true)}}
+            b.btn("⇦",color=toolColor,hint="光标左移"){ime.moveHorizontal(-1)}
+            b.btn("⇨",color=toolColor,hint="光标右移"){ime.moveHorizontal(1)}
+            b.clipButton()
             return
         }
         b.btn("⚙",.76f,sz=22,color=toolColor,hint="设置"){ime.settings()}
@@ -342,7 +411,7 @@ class Board(val ime:Keyboard){
                 ime.finishThen{ime.voiceEn=!ime.zh;ime.voiceState="离线听写";ime.change("voice")}
             }
             b.btn("‹Ⅰ›",sz=21,color=toolColor,hint="文字编辑与剪贴板"){ime.finishThen{ime.change("edit")}}
-        }else b.add(label("隐私输入 · 不学习",14,gray),3f)
+        }else b.add(label("隐私输入",14,gray),3f)
         b.btn("⌄",.76f,sz=23,color=toolColor,hint="收起键盘"){ime.requestHideSelf(0)}
     }
     private fun expanded(){
@@ -383,7 +452,7 @@ class Board(val ime:Keyboard){
         val scroll=ScrollView(ime)
         val grid=col()
         scroll.addView(grid)
-        if(items.isEmpty())box.add(label(if(faces)"还没有最近使用的颜文字" else "还没有最近使用的表情",15,gray)) else box.add(scroll)
+        if(items.isEmpty())box.add(label("暂无记录",15,gray)) else box.add(scroll)
         val rowHeight=max(dp(if(small)42 else 48),u(12f))
         val emojiFont=if(emoji)ime.resources.getFont(R.font.tiles) else null
         items.chunked(columns).forEach{line->
@@ -422,22 +491,22 @@ class Board(val ime:Keyboard){
         icon(del as Face,"⌫");touch(del,hold={ime.back()})
         icon(foot.btn("↵",1.15f,fill=accent,color=Color.WHITE,gap=2,hint="回车"){ime.enter()} as Face,"↵")
     }
-    private fun footer(clips:Boolean){
+    private fun LinearLayout.clipButton(fill:Int=0,gap:Int=0)=
+        btn("❐",fill=fill,color=toolColor,gap=gap,hint="打开剪贴板"){ime.openClipboard()}
+    private fun footer(){
         val r=row();r.setPadding(dp(10),0,dp(10),0);box.add(r,.95f)
         r.btn("⌨",sz=26,hint="返回键盘"){ime.change("keys")}
         r.add(View(ime),3.7f)
-        r.btn("❐",sz=25,hint=if(clips)"从系统粘贴" else "剪贴板与常用语"){
-            if(clips)ime.paste() else ime.change("clips")
-        }
+        r.clipButton()
     }
     private fun editing(){
         val top=row();box.add(top,.82f)
-        top.add(label("    文字编辑",17).apply{gravity=Gravity.START or Gravity.CENTER_VERTICAL},5f)
+        top.add(label("文字编辑",17,teal).apply{setPadding(dp(14),0,0,0);setTypeface(typeface,Typeface.BOLD);gravity=Gravity.START or Gravity.CENTER_VERTICAL},5f)
         val body=row();box.add(body,3.9f)
         val pad=col();pad.background=round(key,14);body.add(pad,5.4f,dp(2))
         fun LinearLayout.arrow(s:String,code:Int,w:Float=1f):TextView{
             val v=btn(s,w,24){ime.arrow(code)}
-            touch(v,hold={ime.arrow(code)})
+            touch(v,hold={ime.arrow(code)},arrow=true)
             return v
         }
         pad.arrow("⇧",KEYCODE_DPAD_UP)
@@ -464,7 +533,7 @@ class Board(val ime:Keyboard){
         copy=rail.btn("复制",fill=aux,gap=2){ime.copy(false)}
         cut=rail.btn("剪切",fill=aux,gap=2){ime.copy(true)}
         rail.btn("粘贴",fill=aux,gap=2){ime.paste()}
-        selection();footer(false)
+        selection();footer()
     }
     fun selection(){
         listOf(copy,cut).forEach{v->v?.isEnabled=ime.selected;v?.alpha=if(ime.selected)1f else .5f}
@@ -473,31 +542,30 @@ class Board(val ime:Keyboard){
         val phrases=ime.mode=="phrases"
         val book=ime.book
         val head=row();box.add(head,1.05f)
-        head.btn("‹",sz=27,hint=if(ime.libraryOrigin=="edit")"返回编辑" else "返回键盘"){ime.closeLibrary()}
+        head.btn("‹",sz=27,hint=if(ime.draftField!=null)"返回草稿" else if(ime.libraryOrigin=="edit")"返回编辑" else "返回键盘"){ime.closeLibrary()}
         val tabs=row();tabs.background=round(key,26);head.add(tabs,1.96f,dp(6))
-        tabs.btn("剪贴板",fill=if(!phrases)bg else 0,gap=3,r=24){ime.change("clips")}
-        tabs.btn("常用语",fill=if(phrases)bg else 0,gap=3,r=24){ime.change("phrases")}
-        head.btn(if(phrases)"＋" else "清理",sz=if(phrases)24 else 15){
-            if(phrases)ime.beginDraft("",-1)
-            else if(book.recent.isEmpty())ime.notice("暂无未置顶的记录")
-            else {
-                val pending=book.recent.toSet()
-                sheet("清空未置顶的记录？",listOf("清空" to {book.recent.removeAll(pending);drawBoard()}))
-            }
+        tabs.btn("剪贴板",fill=if(!phrases)colors.highlight else 0,color=if(!phrases)teal else gray,gap=3,r=24){ime.change("clips")}
+        tabs.btn("常用语",fill=if(phrases)colors.highlight else 0,color=if(phrases)teal else gray,gap=3,r=24){ime.change("phrases")}
+        if(phrases && ime.draftField!=null)head.add(View(ime))
+        else head.btn(if(phrases)"＋" else "清理",color=toolColor,
+            hint=if(phrases)"新建常用语" else "清空未置顶记录"){
+            if(phrases)ime.beginDraft("",-1) else ime.clearHistory()
+        }.apply{
+            if(!phrases && book.recent.isEmpty()){isEnabled=false;alpha=.4f}
         }
         val items=if(phrases)book.phrases else book.pins+book.recent
         if(items.isEmpty()){
-            box.add(label(if(phrases)"点右上角 ＋ 添加常用语" else "复制的内容可以在这里查看并粘贴",16),4f)
+            box.add(label(if(phrases)"暂无常用语" else "暂无记录",15,gray),4f)
         }else{
             val scroll=ScrollView(ime)
             val list=col();scroll.addView(list);box.add(scroll,4f)
             items.forEachIndexed{i,value->
                 val r=row();r.background=round(key,16)
                 list.addView(r,LinearLayout.LayoutParams(-1,dp(if(small)46 else 55)).apply{setMargins(dp(13),dp(4),dp(13),dp(4))})
-                val t=r.btn(value,5f,16,color=if(fg< -8000000)0xff111111.toInt() else fg){ime.write(value)}
+                val t=r.btn(value,5f,16,color=fg){ime.write(value)}
                 t.typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
                 t.setPadding(dp(12),0,dp(9),0);t.maxLines=2;t.gravity=Gravity.CENTER_VERTICAL or Gravity.START
-                t.setOnLongClickListener{
+                if(ime.draftField==null)t.setOnLongClickListener{
                     val options=mutableListOf<Pair<String,()->Unit>>()
                     options.add(if(phrases)"编辑" to {ime.beginDraft(value,i)} else "转为常用语" to {ime.beginDraft(value,-1)})
                     options.add("删除" to {
@@ -512,9 +580,9 @@ class Board(val ime:Keyboard){
                 }
             }
         }
-        footer(true)
+        footer()
     }
-    // Never replace a deletion confirmation with a live list mid-tap.
+    // A clipboard update must not replace the long-press menu mid-tap.
     private var inSheet=false
     fun refreshClips(){if(!inSheet)drawBoard()}
     private fun sheet(message:String,actions:List<Pair<String,()->Unit>>){
@@ -527,42 +595,75 @@ class Board(val ime:Keyboard){
         r.btn("取消",fill=key,gap=3){drawBoard()}
         actions.forEach{(s,f)->r.btn(s,fill=key,color=teal,gap=3){f()}}
     }
-    private fun voiceMode()=when{
-        ime.recognition!=null->"running"
-        ime.voiceText.isNotBlank()->"done"
-        else->"idle"
+    private fun voiceMode()=if(ime.recognition!=null)ime.voiceState else "idle"
+    fun voiceLevel(level:Float,seconds:Int){
+        if(lastVoiceMode!="正在听写")return
+        meter?.push(level)
+        val count=seconds.coerceIn(0,30).toString().padStart(2,'0')
+        val status="正在听写   00:$count / 00:30"
+        if(voiceStatus?.text!=status)voiceStatus?.text=status
     }
     fun voiceUpdate(){
-        if(lastVoiceMode!=voiceMode())drawBoard()
-        else{
-            voiceDraft?.text=ime.voiceText
-            voiceStatus?.text=ime.voiceState
+        if(lastVoiceMode!=voiceMode()){drawBoard();return}
+        val draft=voiceDraft?:return
+        if(draft.text.toString()!=ime.voiceText){
+            draft.text=ime.voiceText
+            transcript?.let{it.post{it.fullScroll(View.FOCUS_DOWN)}}
         }
     }
     private fun voice(){
         lastVoiceMode=voiceMode()
-        val head=row();box.add(head)
-        head.btn("‹",sz=25,hint="取消听写"){ime.change("keys")}
-        voiceStatus=label(ime.voiceState,16,teal);head.add(voiceStatus!!,4f)
-        head.btn("设置",sz=14){ime.settings()}
-        val scroll=ScrollView(ime);box.add(scroll,2.2f)
-        voiceDraft=label(ime.voiceText,19).apply{maxLines=Int.MAX_VALUE;setPadding(dp(18),dp(12),dp(18),dp(10))}
-        scroll.addView(voiceDraft)
-        val foot=row();box.add(foot)
-        when(lastVoiceMode){
-            "running"->{
-                foot.btn("取消",fill=aux,gap=4){ime.change("keys")}
-                foot.btn("停止",fill=accent,color=Color.WHITE,gap=4){ime.recognition?.finish()}
-            }
-            "done"->{
-                foot.btn("取消",fill=aux,gap=4){ime.change("keys")}
-                foot.btn("修改",fill=key,gap=4){ime.beginDraft(ime.voiceText,null)}
-                foot.btn("确认上屏",fill=accent,color=Color.WHITE,gap=4){ime.write(ime.voiceText);ime.change("keys")}
-            }
-            else->{
-                foot.btn(if(ime.voiceEn)"English" else "普通话",fill=key,gap=4){ime.voiceEn=!ime.voiceEn;drawBoard()}
-                foot.btn("开始听写",fill=accent,color=Color.WHITE,gap=4){ime.voiceStart()}
-            }
+        val idle=lastVoiceMode=="idle"
+        val live=lastVoiceMode=="正在听写"
+        val compact=h<dp(240)
+        box.setPadding(dp(10),0,dp(10),dp(if(compact)3 else 10))
+        val head=row()
+        box.addView(head,LinearLayout.LayoutParams(-1,dp(if(compact)40 else 58)))
+        head.btn("‹",color=toolColor,hint="取消听写"){ime.change("keys")}
+        val tabs=row().apply{background=round(key,28)}
+        head.add(tabs,2.7f,dp(if(compact)3 else 8))
+        listOf("普通话","English").forEachIndexed{i,name->
+            val current=ime.voiceEn==(i==1)
+            tabs.btn(name,sz=15,fill=if(current)colors.highlight else 0,color=if(current)teal else gray,gap=3,r=22){
+                ime.voiceEn=i==1;drawBoard()
+            }.apply{isSelected=current;isEnabled=idle}
         }
+        head.btn(if(idle)"设置" else "取消",sz=15,color=teal){
+            if(idle)ime.settings() else ime.change("keys")
+        }
+        if(idle){
+            box.add(View(ime),.6f)
+        }else{
+            val scroll=ScrollView(ime).apply{isFillViewport=true}
+            transcript=scroll
+            box.add(scroll,1.9f,dp(4))
+            voiceDraft=label(ime.voiceText,19).apply{
+                setHintTextColor(gray)
+                maxLines=Int.MAX_VALUE;ellipsize=null;setLineSpacing(dp(4).toFloat(),1f)
+                gravity=Gravity.CENTER
+                setPadding(dp(14),dp(6),dp(14),dp(6))
+            }
+            scroll.addView(voiceDraft)
+        }
+        val controls=FrameLayout(ime)
+        box.add(controls,2.15f)
+        meter=SpeechMeter(ime).apply{recording=live}
+        controls.addView(meter,FrameLayout.LayoutParams(-1,-1))
+        val action=label("",16,Color.WHITE).apply{
+            contentDescription=if(idle)"开始听写" else "停止听写并填入输入框"
+            art(if(idle)R.drawable.ic_mic else R.drawable.ic_stop,dp(if(compact)26 else 34))
+            isEnabled=idle || live
+            setOnClickListener{if(idle)ime.voiceStart() else ime.recognition?.finish()}
+        }
+        val side=dp(if(compact)54 else 84)
+        controls.addView(action,FrameLayout.LayoutParams(side,side,Gravity.CENTER))
+        val text=when{
+            idle->ime.voiceState.ifBlank{"离线听写"}
+            live->"正在听写   00:00 / 00:30"
+            else->ime.voiceState
+        }
+        voiceStatus=label(text,14,if(idle)gray else teal)
+        box.add(voiceStatus!!,.86f)
+        if(idle)box.add(View(ime),.6f)
     }
 }

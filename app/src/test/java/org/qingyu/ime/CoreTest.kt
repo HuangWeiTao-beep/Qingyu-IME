@@ -3,6 +3,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CoreTest{
+    @Test fun compositionOffsets(){
+        val auto=Frame(raw="nihao",display="ni hao")
+        assertEquals(2,auto.rawOffset(2))
+        assertEquals(2,auto.rawOffset(3))
+        for(i in 0..5)assertEquals(i,auto.rawOffset(auto.visualOffset(i)))
+        val explicit=Frame(raw="ni'hao",display="ni'hao")
+        assertEquals(3,explicit.rawOffset(3))
+        val partial=Frame(raw="nihao",display="你hao")
+        assertEquals(2,partial.rawOffset(1))
+        assertEquals(1,partial.visualOffset(2))
+    }
     @Test fun caps(){
         val s=Shift();s.tap(2);s.used();assertEquals(Caps.OFF,s.state)
         s.tap(100);s.tap(450);repeat(5){s.used()};assertEquals(Caps.LOCKED,s.state)

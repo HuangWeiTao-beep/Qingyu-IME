@@ -35,7 +35,7 @@ object Rime {
     init { System.loadLibrary("qingyu") }
     external fun open(source:String, data:String, deploy:Boolean):Boolean
     external fun reset(active:Boolean):Boolean
-    external fun step(key:Int, index:Int=0, limit:Int=10):Array<ByteArray?>?
+    external fun step(key:Int, index:Int=0, limit:Int=10, caret:Int=-1):Array<ByteArray?>?
     external fun close()
 }
 
@@ -71,15 +71,42 @@ object Engine {
         return active
     }
     fun end(){if(loaded)Rime.reset(false);active=false}
-    fun input(key:Int,index:Int,limit:Int):Frame?{
+    fun input(key:Int,index:Int,limit:Int,caret:Int=-1):Frame?{
         if(!active)return null
-        val result=Rime.step(key,index,limit)?:return null
+        val result=Rime.step(key,index,limit,caret)?:return null
         fun at(i:Int)=result[i]?.decodeToString().orEmpty()
-        return Frame(at(0),at(1),at(2),result.drop(3).mapNotNull{it?.decodeToString()})
+        return Frame(at(0),at(1),at(2),result.drop(4).mapNotNull{it?.decodeToString()},at(3).toInt())
     }
 }
 
-data class Frame(val commit:String="",val raw:String="",val display:String="",val choices:List<String> = emptyList())
+data class Frame(val commit:String="",val raw:String="",val display:String="",val choices:List<String> = emptyList(),val caret:Int=raw.length){
+    val spelling get()=display.ifBlank{raw}
+    // Work back from the unconverted suffix. Automatic spaces have no raw key,
+    // while an explicit apostrophe counts. A previously chosen prefix stays intact.
+    fun rawOffset(visual:Int):Int {
+        var i=raw.length
+        for(j in spelling.lastIndex downTo visual.coerceAtLeast(0)){
+            val c=spelling[j]
+            if(c==' ')continue
+            if(i==0 || raw[i-1]!=c)break
+            i--
+        }
+        return i
+    }
+    fun visualOffset(offset:Int):Int {
+        var i=raw.length
+        var j=spelling.length
+        while(j>0 && i>offset){
+            val c=spelling[j-1]
+            if(c!=' '){
+                if(i==0 || raw[i-1]!=c)break
+                i--
+            }
+            j--
+        }
+        return j
+    }
+}
 
 fun File.chunkFrom(input:InputStream,maximum:Long):String {
     val sha=MessageDigest.getInstance("SHA-256")

@@ -9,7 +9,8 @@ class Rime {
     static native boolean open(String src,String data,boolean deploy);
     static native void close();
     static native boolean reset(boolean active);
-    static native byte[][] step(int code,int index,int limit);
+    static native byte[][] step(int code,int index,int limit,int caret);
+    static byte[][] step(int code,int index,int limit){return step(code,index,limit,-1);}
 }
 class Asr {
     static native boolean load(String model,String vad,boolean english);
@@ -25,7 +26,7 @@ public class Smoke {
             for(String[] item:new String[][]{{"nihao","你好"},{"shurufa","输入法"},{"wusongpinyin","雾凇拼音"},{"woaini","我爱你"}}){
                 for(char c:item[0].toCharArray())Rime.step(c,0,10);
                 byte[][] words=Rime.step(-3,0,80);
-                if(!item[1].equals(text(words[3])))throw new AssertionError(item[0]);
+                if(!item[1].equals(text(words[4])))throw new AssertionError(item[0]);
                 if(!item[1].equals(text(Rime.step(-1,0,10)[0])))throw new AssertionError("commit");
             }
             Rime.step('n',0,10);
