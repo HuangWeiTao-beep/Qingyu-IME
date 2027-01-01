@@ -25,6 +25,10 @@ Android 中英文输入法，支持雾凇全拼、英文 QWERTY 和 TinyASR 离�
 - 在「键盘与输入」选择默认语言，调整上滑、双击 Shift、空格键手势和按键反馈。
 - 在「个人词库」添加词条和对应的小写字母简码。例如给「青屿」设置 `qingyu`，导入雾凇拼音后就能用这个简码调出词条。
 
+<p align="center">
+  <a href="docs/images/settings-home.png"><img src="docs/images/settings-home.png" alt="青屿输入法设置首页" width="280"></a>
+</p>
+
 ## 键盘操作
 
 | 操作 | 用法 |
