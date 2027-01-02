@@ -9,7 +9,6 @@ import android.util.TypedValue
 import android.text.SpannableString
 import android.text.style.RelativeSizeSpan
 import android.text.style.ForegroundColorSpan
-import android.os.SystemClock
 import android.text.TextUtils
 import android.view.*
 import android.view.KeyEvent.*
@@ -44,7 +43,6 @@ class Board(val ime:Keyboard){
     private var gray=0
     private val accent=Colors.ACCENT
     private lateinit var colors:Colors
-    private var dialog:LinearLayout?=null
     private var bar:LinearLayout?=null
     private var tools:LinearLayout?=null
     private var abc=mutableMapOf<Char,TextView>()
@@ -137,8 +135,6 @@ class Board(val ime:Keyboard){
     }
     fun stop(){
         repeat?.let{mainThread.removeCallbacks(it)};repeat=null;tip.visibility=View.GONE
-        dialog?.let{root.removeView(it)}
-        dialog=null
     }
     fun drawBoard(){
         inSheet=false
@@ -152,12 +148,14 @@ class Board(val ime:Keyboard){
         h=min(dp(336),min((metrics.widthPixels*ratio).toInt(),(metrics.heightPixels*.52f).toInt())).coerceAtLeast(dp(176))
         val scale=ime.prefs.getInt("size",100).coerceIn(80,120)
         if(scale!=100)h=(h*scale/100).coerceIn(dp(166),max(dp(166),(metrics.heightPixels*.57f).toInt()))
-        val field=ime.draftField
-        val floatingHeight=if(field==null)0 else min(dp(170),(metrics.heightPixels*.31f).toInt())
-        val gap=if(field==null)0 else dp(if(small)6 else 12)
-        box.layoutParams=FrameLayout.LayoutParams(-1,h).apply{topMargin=floatingHeight+2*gap}
+        box.layoutParams=FrameLayout.LayoutParams(-1,h)
         val side=if(keys)u(.45f) else dp(3)
         box.setPadding(side,0,side,if(keys&&!small)u(3.6f) else dp(3))
+        if(!keys && ime.mode!="candidates")ime.draftField?.let{field->
+            val head=toolbar()
+            draftInput(head,field)
+            draftActions(head)
+        }
         when(ime.mode){
             "edit"->editing()
             "clips","phrases"->library()
@@ -166,71 +164,30 @@ class Board(val ime:Keyboard){
             "candidates"->expanded()
             else->keyboard()
         }
-        if(field!=null)draftWindow(field,floatingHeight,gap)
     }
-    fun applyFloatingInsets(out:android.inputmethodservice.InputMethodService.Insets){
-        val window=dialog?:return
-        if(!root.isAttachedToWindow || window.width==0)return
-        val xy=IntArray(2)
-        box.getLocationInWindow(xy)
-        out.contentTopInsets=xy[1]
-        out.visibleTopInsets=xy[1]
-        out.touchableInsets=android.inputmethodservice.InputMethodService.Insets.TOUCHABLE_INSETS_REGION
-        out.touchableRegion.set(xy[0],xy[1],xy[0]+box.width,xy[1]+box.height)
-        window.getLocationInWindow(xy)
-        out.touchableRegion.op(xy[0],xy[1],xy[0]+window.width,xy[1]+window.height,android.graphics.Region.Op.UNION)
+    private fun toolbar():LinearLayout{
+        val height=((h-box.paddingBottom)*.92f/4.92f).roundToInt()
+        return row().also{box.addView(it,LinearLayout.LayoutParams(-1,height))}
     }
-    @SuppressLint("ClickableViewAccessibility")
-    private fun draftWindow(field:DraftField,height:Int,gap:Int){
-        val title=if(ime.editingPhrase<0)"新建常用语" else "编辑常用语"
-        val compact=height<dp(135)
-        val card=col().apply{
-            background=round(key,20).apply{setStroke(1,aux)}
-            elevation=dp(6).toFloat()
-            accessibilityPaneTitle=title
-            isClickable=true
-            setPadding(dp(10),0,dp(10),dp(if(compact)7 else 12))
-        }
-        dialog=card
-        val width=min(dp(382),(metrics.widthPixels*.9f).roundToInt())
-        root.addView(card,FrameLayout.LayoutParams(width,height,Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply{topMargin=gap})
-        fun move(x:Float,y:Float){
-            val left=(root.width-card.width)/2f
-            val maxX=(left-dp(3)).coerceAtLeast(0f)
-            val maxY=(root.height-card.height-gap-dp(3)).toFloat().coerceAtLeast(0f)
-            field.offsetX=x.coerceIn(-maxX,maxX)
-            field.offsetY=y.coerceIn(-gap*.75f,maxY)
-            card.translationX=field.offsetX;card.translationY=field.offsetY
-        }
-        card.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->move(field.offsetX,field.offsetY)}
-        val head=row()
-        card.addView(head,LinearLayout.LayoutParams(-1,dp(if(compact)42 else 56)))
-        head.btn("取消",color=gray){ime.endDraft(false)}
-        val handle=col()
-        handle.addView(View(ime).apply{background=round(aux,3)},LinearLayout.LayoutParams(dp(36),dp(4)))
-        handle.addView(label(title,17).apply{setTypeface(typeface,Typeface.BOLD)},LinearLayout.LayoutParams(-1,dp(if(compact)29 else 34)))
-        head.add(handle,2.1f)
-        var dx=0f;var dy=0f
-        handle.setOnTouchListener{_,event->
-            when(event.actionMasked){
-                MotionEvent.ACTION_DOWN->{dx=event.rawX-field.offsetX;dy=event.rawY-field.offsetY}
-                MotionEvent.ACTION_MOVE->move(event.rawX-dx,event.rawY-dy)
-                MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->root.requestLayout()
-            }
-            true
-        }
-        head.btn("保存",fill=accent,color=Color.WHITE,gap=if(compact)4 else 8,r=20){ime.endDraft(true)}
+    private fun draftInput(head:LinearLayout,field:DraftField){
+        head.accessibilityPaneTitle=if(ime.editingPhrase<0)"新建常用语" else "编辑常用语"
+        head.setPadding(dp(6),dp(if(small)2 else 5),dp(4),dp(if(small)2 else 5))
         (field.parent as? ViewGroup)?.removeView(field)
         field.apply{
             hint="输入常用语"
             setTextColor(fg);setHintTextColor(gray)
-            background=round(bg,13)
-            gravity=Gravity.TOP or Gravity.START
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP,16f)
-            setPadding(dp(12),dp(if(compact)6 else 12),dp(12),dp(4))
+            background=round(key,10)
+            gravity=Gravity.CENTER_VERTICAL or Gravity.START
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP,if(small)14f else 16f)
+            includeFontPadding=false
+            setPadding(dp(10),0,dp(10),0)
         }
-        card.add(field)
+        head.add(field,if(keys)1f else 4f)
         field.requestFocus()
+    }
+    private fun draftActions(head:LinearLayout){
+        head.btn("取消",sz=15,color=gray){ime.endDraft(false)}
+        head.btn("保存",sz=15,color=teal){ime.endDraft(true)}.setTypeface(null,Typeface.BOLD)
     }
     private fun preview(v:View,s:String,choice:Int=0,index:Int?=null){
         if(ime.secure || !ime.prefs.getBoolean("preview",true))return
@@ -349,7 +306,7 @@ class Board(val ime:Keyboard){
     }
     private fun LinearLayout.keycap(s:String,alt:String,weight:Float=1f,nine:Boolean=false,go:()->Unit){
         val wrap=FrameLayout(ime)
-        val v=label(s,if(nine)18 else if(ime.mode=="numbers"||s=="，"||s=="。")19 else 23)
+        val v=label(s,if(nine)18 else if(s=="，"||s=="。")19 else 23)
         if(s=="，"||s=="。")v.fontFeatureSettings="palt"
         v.setPadding(0,u(1.3f),0,0);v.background=face(key);v.typeface=Typeface.create("sans-serif",Typeface.NORMAL)
         val group=if(nine && alt!="1")s else null
@@ -377,6 +334,11 @@ class Board(val ime:Keyboard){
         }
         caps?.apply{
             text=if(ime.shift.state==Caps.LOCKED)"⇪" else "⇧"
+            contentDescription=when(ime.shift.state){
+                Caps.OFF->"大写"
+                Caps.ONCE->if(ime.prefs.getBoolean("dbl",true))"单次大写，点按锁定" else "取消大写"
+                Caps.LOCKED->"已锁定大写，点按解除"
+            }
             background=face(if(active)accent else aux);setTextColor(if(active)Color.WHITE else fg)
             icon(this as Face,text.toString())
         }
@@ -444,14 +406,18 @@ class Board(val ime:Keyboard){
         }
     }
     private fun keyboard(){
-        val num=ime.mode=="numbers"
-        val toolbarHeight=((h-box.paddingBottom)*.92f/4.92f).toInt()
-        bar=row().also{box.addView(it,LinearLayout.LayoutParams(-1,toolbarHeight))}
-        tools=row().also{box.addView(it,LinearLayout.LayoutParams(-1,toolbarHeight))}
+        val head=toolbar()
+        val draft=ime.draftField
+        if(draft!=null)draftInput(head,draft)
+        // Keep the editor attached when its actions give way to pinyin candidates.
+        val weight=if(draft==null)1f else 1.18f
+        bar=row().also{head.add(it,weight)}
+        tools=row().also{head.add(it,weight)}
         strip()
-        if(!num && ime.zh && ime.nine && !ime.secure)nineBoard() else fullBoard(num)
+        if(ime.mode=="numbers"){numberPad();return}
+        if(ime.zh && ime.nine && !ime.secure)nineBoard() else fullBoard()
         val bottom=row();box.add(bottom)
-        bottom.btn(if(num)"ABC" else "123",1.32f,16,aux,gap=2){ime.change(if(num)"keys" else "numbers")}
+        bottom.btn("123",1.32f,16,aux,gap=2){ime.change("numbers")}
         bottom.btn("符",1f,17,aux,gap=2){ime.finishThen{openTiles(false)}}
         val comma=if(ime.zh)"，" else ","
         val dot=if(ime.zh)"。" else "."
@@ -469,18 +435,48 @@ class Board(val ime:Keyboard){
         }
         bottom.btn("↵",1.5f,24,accent,Color.WHITE,2,hint="回车"){ime.enter()}
     }
-    private fun fullBoard(num:Boolean){
-        val lines=if(num)listOf("1234567890","@#￥%&-+()","*!?：/.") else listOf("qwertyuiop","asdfghjkl","zxcvbnm")
+    private fun numberPad(){
+        val side=.74f
+        val rows=listOf("123","456","789",".0 ")
+        val marks="!@#$%&*():="
+        rows.forEachIndexed{i,line->
+            val r=row();box.add(r)
+            if(i==3)r.btn("ABC",side,16,aux,gap=2,hint="返回键盘"){ime.change("keys")}
+            else {
+                val op="+-/"[i].toString()
+                r.btn(op,side,22,aux,gap=2){ime.text(op)}
+            }
+            line.forEachIndexed{j,c->
+                if(c==' ')r.spaceButton(1f,15,2)
+                else r.keycap(c.toString(),marks[i*3+j].toString()){ime.text(c.toString())}
+            }
+            when(i){
+                0->{
+                    val del=r.btn("⌫",side,fill=aux,gap=2,hint="退格"){ime.back()}
+                    touch(del,hold={ime.back()})
+                }
+                1->r.btn("符",side,16,aux,gap=2){ime.finishThen{openTiles(false)}}
+                2->if(ime.secure || ime.draftField!=null)r.btn("#",side,20,aux,gap=2){ime.text("#")}
+                    else r.clipButton(fill=aux,gap=2,weight=side)
+                else->r.btn("↵",side,24,accent,Color.WHITE,2,hint="回车"){ime.enter()}
+            }
+        }
+    }
+    private fun fullBoard(){
+        val lines=listOf("qwertyuiop","asdfghjkl","zxcvbnm")
         val marks=if(ime.zh)"1234567890@#￥%&-+（）！？、：；“”" else "1234567890@#$%&-+()!?/:;_="
-        val extra="！@#￥%…&*（）～^€|_=[]~×<>;÷,"
         var idx=0
         lines.forEachIndexed{i,line->
             val r=row();box.add(r)
             if(i==1)r.setPadding(metrics.widthPixels/21,0,metrics.widthPixels/21,0)
-            if(i==2&&!num)caps=r.btn("⇧",1.55f,23,aux,gap=2,hint="大写，双击锁定"){if(!ime.prefs.getBoolean("dbl",true) && ime.shift.state!=Caps.OFF)ime.shift.clear() else ime.shift.tap(SystemClock.uptimeMillis());letters()}
+            if(i==2)caps=r.btn("⇧",1.55f,23,aux,gap=2){
+                if(!ime.prefs.getBoolean("dbl",true) && ime.shift.state!=Caps.OFF)ime.shift.clear()
+                else ime.shift.tap()
+                letters()
+            }.also{touch(it)} // Handle release synchronously, like the letter keys.
             for(c in line){
-                val mark=(if(num)extra else marks)[idx++].toString()
-                r.keycap(c.toString(),mark){if(num)ime.text(c.toString()) else ime.key(c)}
+                val mark=marks[idx++].toString()
+                r.keycap(c.toString(),mark){ime.key(c)}
             }
             if(i==2){
                 val del=r.btn("⌫",1.55f,22,aux,gap=2,hint="退格"){ime.back()}
@@ -530,15 +526,14 @@ class Board(val ime:Keyboard){
                 tv.setPadding(dp(11),0,dp(11),0);tv.setOnClickListener{ime.pick(i,f)}
                 r.addView(tv,LinearLayout.LayoutParams(-2,if(small)-1 else u(9.4f)))
             }
-            if(nineRail==null)a.btn("分词",1.15f,14,color=teal){ime.punctuation("'")}
-            a.btn("⌄",1.1f,sz=21,hint="展开候选"){ime.expand()}
+            if(nineRail==null && ime.draftField==null)a.btn("分词",1.15f,14,color=teal){ime.punctuation("'")}
+            a.btn("⌄",if(ime.draftField==null)1.1f else 1.8f,sz=21,hint="展开候选"){ime.expand()}
             return
         }
         if(ime.draftField!=null){
             b.btn("☺",color=toolColor,hint="表情"){ime.finishThen{openTiles(true)}}
-            b.btn("⇦",color=toolColor,hint="光标左移"){ime.moveHorizontal(-1)}
-            b.btn("⇨",color=toolColor,hint="光标右移"){ime.moveHorizontal(1)}
             b.clipButton()
+            draftActions(b)
             return
         }
         b.btn("⚙",.76f,sz=22,color=toolColor,hint="设置"){ime.settings()}
@@ -631,8 +626,8 @@ class Board(val ime:Keyboard){
         icon(del as Face,"⌫");touch(del,hold={ime.back()})
         icon(foot.btn("↵",1.15f,fill=accent,color=Color.WHITE,gap=2,hint="回车"){ime.enter()} as Face,"↵")
     }
-    private fun LinearLayout.clipButton(fill:Int=0,gap:Int=0)=
-        btn("❐",fill=fill,color=toolColor,gap=gap,hint="打开剪贴板"){ime.openClipboard()}
+    private fun LinearLayout.clipButton(fill:Int=0,gap:Int=0,weight:Float=1f)=
+        btn("❐",weight,fill=fill,color=toolColor,gap=gap,hint="打开剪贴板"){ime.openClipboard()}
     private fun footer(){
         val r=row();r.setPadding(dp(10),0,dp(10),0);box.add(r,.95f)
         r.btn("⌨",sz=26,hint="返回键盘"){ime.change("keys")}

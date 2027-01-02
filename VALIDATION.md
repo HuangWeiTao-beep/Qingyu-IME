@@ -1,3 +1,10 @@
+# 0.1.5-preview2.1 · 构建号 11 · 大写锁定、数字九宫格与常用语
+
+- 离线执行 testDebugUnitTest、lintVitalPilot 和 assemblePilot。52 项测试通过，0 失败，0 跳过。
+- Robolectric API 35 模拟点按 Shift 两侧边缘、间隔 3 秒锁定、连续大写及第三次解除。验证数字九宫格排列、触摸输入、数字与密码框、从数字面板返回中文九键。
+- 验证键盘内编辑常用语、光标插入、保留换行、切换剪贴板、保存和取消。使用宿主机 JNI 和雾凇拼音验证草稿选词。已检查浅色、深色、小屏与横屏渲染图。
+- 尚未在 Android 实机验证覆盖安装、输入法窗口触摸与手感。
+
 # 0.1.5-preview2 · 构建号 10 · 九键滑选拼音
 
 - 离线执行 testDebugUnitTest、lintVitalPilot 和 assemblePilot，49 项测试通过，0 失败，0 跳过。

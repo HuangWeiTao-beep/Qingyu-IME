@@ -311,7 +311,7 @@ class Settings:SettingsUI(){
             }
             pref("preview","按键预览")
             pref("swipe","上滑输入符号")
-            pref("dbl","双击 Shift 锁定大写")
+            pref("dbl","再次点按 Shift 锁定大写")
         }
         page.heading("空格键")
         page.card{pref("slide","左右滑动移动光标");pref("repeat","长按连续输入空格")}

@@ -239,14 +239,19 @@ class PanelTest {
         tap("符");assertFalse(texts().any{it.text=="颜文字"})
     }
 
-    @Test fun phraseDialogAndVoice(){
+    @Test fun inlinePhraseAndVoice(){
         ime.zh=false
         tap("❐");tap("常用语");tap("＋");render("phrase-dark")
-        assertTrue(texts().any{it.text=="新建常用语"})
+        val field=ime.draftField!!
+        assertEquals("新建常用语",(field.parent as View).accessibilityPaneTitle)
+        assertTrue(kotlin.math.abs(bounds(field).centerY()-bounds(key("保存")).centerY())<=1)
         assertTrue(texts().none{it.text=="输入文字…"})
         val before=bounds(key("a"))
         ime.frame=Frame(raw="ni",display="ni",choices=listOf("你"))
-        ime.panel.strip();render()
+        ime.panel.strip();render("phrase-composing")
+        assertSame(field,ime.draftField)
+        assertTrue(field.isShown || field in texts())
+        assertTrue(bounds(field).right<=bounds(key("你")).left)
         assertEquals(before,bounds(key("a")))
         ime.frame=Frame();ime.panel.strip();render()
         tap("a");tap("c");ime.draftField!!.setSelection(1);tap("b")
@@ -301,7 +306,7 @@ class PanelTest {
         assertEquals("keys",ime.mode)
     }
     @Test @Config(qualifiers="w800dp-h360dp-land-xhdpi")
-    fun landscapeDialog(){
+    fun landscapeDraft(){
         tap("❐");tap("常用语");tap("＋");render("phrase-land")
         assertTrue(ime.draftField!!.height>=ime.draftField!!.lineHeight)
         tap("取消");tap("⌨");tap("语音");render("voice-land")
@@ -342,30 +347,88 @@ class PanelTest {
         }finally{host.pause().stop().destroy()}
     }
 
-    @Test fun floatingDraftCanMoveAndSurvivesClipboard(){
+    @Test fun inlineDraftSurvivesClipboard(){
         ime.zh=false
         ime.getSystemService(android.content.ClipboardManager::class.java)
             .setPrimaryClip(android.content.ClipData.newPlainText("text","周六见"))
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        val height=root.height
         tap("❐");tap("常用语");tap("＋");render()
-        val card=root.getChildAt(2)
-        assertEquals("新建常用语",card.accessibilityPaneTitle)
-        assertTrue(card.bottom<root.getChildAt(0).top)
-        assertTrue(card.width<root.width)
-        val title=bounds(texts().first{it.text=="新建常用语"})
-        val x=title.centerX();val y=title.centerY()
-        event(MotionEvent.ACTION_DOWN,x,y)
-        event(MotionEvent.ACTION_MOVE,x+15,y+48)
-        event(MotionEvent.ACTION_UP,x+15,y+48)
-        render()
-        assertEquals(48f,card.translationY,1f)
+        assertEquals(height,root.height)
+        assertEquals(2,root.childCount)
+        val field=ime.draftField!!
+        assertTrue(bounds(field).bottom<=bounds(key("q")).top)
         tap("❐");tap("周六见");render("phrase-clips")
         assertEquals("周六见",ime.draft)
-        assertEquals(48f,root.getChildAt(2).translationY,1f)
+        assertEquals(height,root.height)
+        tap("‹");render("phrase-filled")
+        assertSame(field,ime.draftField)
         tap("取消")
         assertEquals("phrases",ime.mode)
-        assertEquals(2,root.childCount)
         assertEquals("",ime.result)
+    }
+    @Test fun draftNumberAndLineBreaks(){
+        ime.zh=false
+        ime.beginDraft("周六\n见",-1)
+        tap("123");tap("8");tap(".");tap("0");tap("ABC")
+        assertEquals("周六\n见8.0",ime.draft)
+        ime.draftField!!.setSelection(2)
+        tap("↵");tap("保存")
+        assertEquals("周六\n\n见8.0",ime.book.phrases.first())
+        assertEquals("",ime.result)
+    }
+    @Test fun shiftSlowTapAndEdges(){
+        ime.zh=false
+        ime.panel.drawBoard();render()
+        val edge=bounds(key("⇧"))
+        val clock=org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        fun press(x:Int){
+            event(MotionEvent.ACTION_DOWN,x,edge.centerY())
+            event(MotionEvent.ACTION_UP,x,edge.centerY())
+            clock.idle()
+        }
+        press(edge.left+1)
+        assertEquals(Caps.ONCE,ime.shift.state)
+        tap("A");assertEquals(Caps.OFF,ime.shift.state)
+        press(edge.centerX())
+        clock.idleFor(java.time.Duration.ofSeconds(3))
+        press(edge.right-2)
+        assertEquals(Caps.LOCKED,ime.shift.state)
+        tap("B");tap("C");render("caps-lock")
+        press(edge.centerX())
+        tap("d")
+        assertEquals("ABCd",ime.result)
+        assertEquals(Caps.OFF,ime.shift.state)
+    }
+    @Test fun numberPad(){
+        val height=root.height
+        tap("123");render("numbers-dark")
+        assertEquals(height,root.height)
+        val cells=("1234567890").map{bounds(key(it.toString()))}
+        for(i in 0..8){
+            assertEquals(cells[i%3].centerX(),cells[i].centerX())
+            assertEquals(cells[(i/3)*3].centerY(),cells[i].centerY())
+            assertTrue(cells[i].width()>root.width/5)
+        }
+        assertTrue(cells[0].top<cells[3].top && cells[3].top<cells[6].top && cells[6].top<cells[9].top)
+        assertEquals(cells[1].centerX(),cells.last().centerX())
+        cells.forEach{
+            event(MotionEvent.ACTION_DOWN,it.centerX(),it.centerY())
+            event(MotionEvent.ACTION_UP,it.centerX(),it.centerY())
+        }
+        tap(".");tap("5");tap("+");tap("-");tap("/")
+        assertEquals("1234567890.5+-/",ime.result)
+        tap("ABC");assertEquals("keys",ime.mode)
+        ime.prefs.edit().putInt("theme",1).apply()
+        tap("123");render("numbers-light")
+        for(kind in listOf(2,3,4,0x12)){
+            ime.onStartInputView(EditorInfo().apply{inputType=kind},false)
+            render()
+            assertEquals("numbers",ime.mode)
+            assertTrue(ime.secure)
+            assertTrue(texts().none{it.text=="❐" || it.text=="语音"})
+            assertTrue(bounds(key("0")).top>bounds(key("8")).top)
+        }
     }
     @Test @Config(qualifiers="w320dp-h600dp-xhdpi")
     fun smallDraft(){

@@ -74,7 +74,7 @@ class SettingsTest{
         back()
         click("键盘与输入")
         render("settings-input")
-        click("双击 Shift 锁定大写")
+        click("再次点按 Shift 锁定大写")
         assertFalse(app.prefs.getBoolean("dbl",true))
         click("按键音效");assertTrue(app.prefs.getBoolean("sound",false))
         back();click("关于青屿");render("settings-about")

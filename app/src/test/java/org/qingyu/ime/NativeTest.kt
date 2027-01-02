@@ -160,9 +160,11 @@ class NativeTest{
         assertEquals(prefix,ime.result)
         ime.beginDraft("",-1)
         "nihao".forEach(ime::key);waitForEngine()
+        picture(root,"phrase-pinyin")
         ime.draftField!!.setSelection(4)
         ime.back();ime.key('h');ime.space();waitForEngine()
         assertEquals("你好",ime.draft)
+        picture(root,"phrase-ready")
         assertEquals(prefix,ime.result)
         ime.endDraft(false)
         ime.beginDraft("",-1)
@@ -192,6 +194,10 @@ class NativeTest{
         tap("九键");waitForEngine()
         assertTrue(ime.nine && Engine.nineReady(ctx))
         picture(root,"nine")
+        tap("123");tap("0");tap("ABC");waitForEngine()
+        assertTrue(ime.nine && ime.zh && ime.mode=="keys")
+        assertTrue(ime.result.endsWith("0"))
+        assertTrue(ime.frame.raw.isEmpty())
         val original=ime.result
         fun typeDigits(code:String){code.forEach{tap(NineKey.keys[it-'1'])};waitForEngine()}
         fun clickAndCheck(key:String,raw:String){

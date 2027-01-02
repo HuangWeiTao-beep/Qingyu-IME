@@ -74,10 +74,13 @@ class CoreTest{
         assertEquals(1,partial.visualOffset(2))
     }
     @Test fun caps(){
-        val s=Shift();s.tap(2);s.used();assertEquals(Caps.OFF,s.state)
-        s.tap(100);s.tap(450);repeat(5){s.used()};assertEquals(Caps.LOCKED,s.state)
-        s.tap(900);assertEquals(Caps.OFF,s.state)
-        s.tap(1000);s.tap(1431);assertEquals(Caps.OFF,s.state)
+        val s=Shift()
+        s.tap();assertEquals(Caps.ONCE,s.state)
+        s.used();assertEquals(Caps.OFF,s.state)
+        repeat(3){
+            s.tap();s.tap();repeat(5){s.used()};assertEquals(Caps.LOCKED,s.state)
+            s.tap();assertEquals(Caps.OFF,s.state)
+        }
     }
     @Test fun swipe(){
         val g=Gesture(18f)

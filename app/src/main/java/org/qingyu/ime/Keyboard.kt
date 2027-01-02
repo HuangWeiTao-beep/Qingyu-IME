@@ -225,11 +225,6 @@ open class Keyboard:InputMethodService(){
     override fun onDestroy(){monitor.stop();unregisterReceiver(screenState);exit();super.onDestroy()}
     override fun onUnbindInput(){exit();super.onUnbindInput()}
     override fun onEvaluateFullscreenMode()=false
-    override fun onComputeInsets(outInsets:Insets){
-        super.onComputeInsets(outInsets)
-        // Only the keyboard resizes the host. The editor floats in the IME layer above it.
-        if(::panel.isInitialized && draftField!=null)panel.applyFloatingInsets(outInsets)
-    }
     override fun onUpdateSelection(oldSelStart:Int,oldSelEnd:Int,newSelStart:Int,newSelEnd:Int,candidatesStart:Int,candidatesEnd:Int){
         super.onUpdateSelection(oldSelStart,oldSelEnd,newSelStart,newSelEnd,candidatesStart,candidatesEnd)
         if(active && !updating && draftField==null && preeditShown && composingTarget===currentInputConnection){
@@ -402,7 +397,7 @@ open class Keyboard:InputMethodService(){
             val pos=editingPhrase
             if(save && t.isBlank()){notice("请先输入文字");return}
             draftField=null;editingPhrase=-1
-            // Discard key taps queued for the closed dialog, never forward them to the host.
+            // Discard key taps queued for the closed editor, never forward them to the host.
             pending.clear()
             if(save){
                 if(pos !in book.phrases.indices)book.phrases.add(0,t) else book.phrases[pos]=t

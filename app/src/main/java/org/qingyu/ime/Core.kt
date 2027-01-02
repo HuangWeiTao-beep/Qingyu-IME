@@ -4,17 +4,15 @@ enum class Caps { OFF,ONCE,LOCKED }
 class Shift {
     var state=Caps.OFF
         private set
-    private var last=0L
-    fun tap(time:Long){
-        state=when {
-            state==Caps.OFF->Caps.ONCE
-            state==Caps.ONCE && time-last in 0..430 -> Caps.LOCKED
-            else -> Caps.OFF
+    fun tap(){
+        state=when(state){
+            Caps.OFF->Caps.ONCE
+            Caps.ONCE->Caps.LOCKED
+            Caps.LOCKED->Caps.OFF
         }
-        last=time
     }
     fun used(){if(state==Caps.ONCE)clear()}
-    fun clear(){state=Caps.OFF;last=0}
+    fun clear(){state=Caps.OFF}
 }
 class ClipBook {
     val pins=mutableListOf<String>()
