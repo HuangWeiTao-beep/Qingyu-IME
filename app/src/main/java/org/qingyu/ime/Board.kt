@@ -35,6 +35,7 @@ class Board(val ime:Keyboard){
     private val tip=Face(ime).apply{gravity=Gravity.CENTER;preview=true;includeFontPadding=false;elevation=dp(7).toFloat();visibility=View.GONE}
     private var h=dp(316)
     private var small=false
+    private var keyRadius=8
     private var fg=0
     private var key=0
     private var bg=0
@@ -54,6 +55,7 @@ class Board(val ime:Keyboard){
     private var meter:SpeechMeter?=null
     private var transcript:ScrollView?=null
     private var lastVoiceMode=""
+    private var voiceSecond=0
     private var repeat:Runnable?=null
     private var spaceKey:TextView?=null
     private var toolColor=0
@@ -64,11 +66,10 @@ class Board(val ime:Keyboard){
     private val keys get()=ime.mode=="keys" || ime.mode=="numbers"
     private fun face(color:Int):LayerDrawable{
         val depth=max(1,u(.36f))
-        val radius=ime.prefs.getInt("radius",8).coerceIn(0,16)
         // Inset the painted key only. The full cell belongs to the touch target.
         val x=u(.43f)
         val y=u(.54f)
-        return LayerDrawable(arrayOf(round(shade,radius),round(color,radius))).apply{
+        return LayerDrawable(arrayOf(round(shade,keyRadius),round(color,keyRadius))).apply{
             setLayerInset(0,x,y+depth,x,y);setLayerInset(1,x,y,x,y+depth)
         }
     }
@@ -133,15 +134,19 @@ class Board(val ime:Keyboard){
         root.addView(box,FrameLayout.LayoutParams(-1,h))
         root.addView(tip,FrameLayout.LayoutParams(dp(53),dp(57)))
     }
-    fun stop(){
-        repeat?.let{mainThread.removeCallbacks(it)};repeat=null;tip.visibility=View.GONE
-    }
-    fun drawBoard(){
+    // Keep the IME root, but don't retain a hidden clipboard, draft or candidate tree.
+    fun releaseViews(){
         inSheet=false
-        stop()
+        repeat?.let{mainThread.removeCallbacks(it)};repeat=null
+        tip.visibility=View.GONE;tip.previewIndex=null
+        if(tip.text.isNotEmpty())tip.text=""
         nineRail=null;retry=null;spaceKey=null
         box.removeAllViews();abc.clear();caps=null;copy=null;cut=null;bar=null;tools=null
         voiceStatus=null;voiceDraft=null;meter=null;transcript=null
+    }
+    fun drawBoard(){
+        releaseViews()
+        keyRadius=ime.prefs.getInt("radius",8).coerceIn(0,16)
         small=metrics.widthPixels>metrics.heightPixels || metrics.widthPixels<dp(348)
         palette()
         val ratio=.82f
@@ -376,7 +381,7 @@ class Board(val ime:Keyboard){
         retry=actions.btn("重输",sz=16,fill=aux,gap=2){
             if(ime.frame.raw.isEmpty())ime.text("@") else ime.clearSpelling()
         }
-        actions.btn("全键",sz=16,fill=aux,gap=2,hint="切换全键拼音"){ime.finishThen{ime.switchLayout()}}
+        actions.btn("：",sz=19,fill=aux,gap=2,hint="冒号"){ime.text("：")}.apply{fontFeatureSettings="palt"}
         updateRail(ime.frame)
     }
     private fun updateRail(f:Frame){
@@ -538,9 +543,6 @@ class Board(val ime:Keyboard){
         }
         b.btn("⚙",.76f,sz=22,color=toolColor,hint="设置"){ime.settings()}
         if(!ime.secure){
-            if(ime.zh && !ime.nine && ime.engine && ime.mode=="keys"){
-                b.btn("九键",.79f,14,color=teal,hint="切换九键拼音"){ime.switchLayout()}
-            }
             b.btn("☺",sz=25,color=toolColor,hint="表情"){ime.finishThen{openTiles(true)}}.setOnLongClickListener{ime.punctuation("'");true}
             b.btn("语音",color=Color.WHITE,hint="离线语音输入"){
                 ime.finishThen{ime.voiceEn=ime.prefs.getBoolean("voiceEn",!ime.zh);ime.voiceState="离线听写";ime.change("voice")}
@@ -734,9 +736,11 @@ class Board(val ime:Keyboard){
     fun voiceLevel(level:Float,seconds:Int){
         if(lastVoiceMode!="正在听写")return
         meter?.push(level)
-        val count=seconds.coerceIn(0,30).toString().padStart(2,'0')
-        val status="正在听写   00:$count / 00:30"
-        if(voiceStatus?.text!=status)voiceStatus?.text=status
+        val second=seconds.coerceIn(0,30)
+        if(second==voiceSecond)return
+        voiceSecond=second
+        val count=second.toString().padStart(2,'0')
+        voiceStatus?.text="正在听写   00:$count / 00:30"
     }
     fun voiceUpdate(){
         if(lastVoiceMode!=voiceMode()){drawBoard();return}
@@ -748,6 +752,7 @@ class Board(val ime:Keyboard){
     }
     private fun voice(){
         lastVoiceMode=voiceMode()
+        voiceSecond=0
         val idle=lastVoiceMode=="idle"
         val live=lastVoiceMode=="正在听写"
         val compact=h<dp(240)

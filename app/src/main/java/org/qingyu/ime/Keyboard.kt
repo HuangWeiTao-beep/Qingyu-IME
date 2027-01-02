@@ -126,8 +126,10 @@ open class Keyboard:InputMethodService(){
         monitor.start()
     }
     override fun onCreateInputView():View{
+        if(::panel.isInitialized)panel.releaseViews()
         panel=Board(this)
-        panel.drawBoard()
+        // The editor determines the layout. Only draw here for a live view recreation.
+        if(active)panel.drawBoard()
         return panel.root
     }
     private fun loadBook(){
@@ -139,12 +141,15 @@ open class Keyboard:InputMethodService(){
         if(!secure && wipe==prefs.getLong("wipe",0))Library.save(this,book)
     }
     private fun exit(){
+        // Finish, hide and unbind can all report the same session ending.
+        if(!active)return
+        active=false
         mainThread.removeCallbacks(rereadClipboard)
-        finishPreedit();generation++;pending.clear();waiting=false;active=false
+        finishPreedit();generation++;pending.clear();waiting=false
         recognition?.close();recognition=null
         frame=Frame();engine=false;shift.clear();selecting=false;selected=false
         draftField=null;editingPhrase=-1;voiceText="";mode="keys";secure=true;zh=false;nine=false
-        if(::panel.isInitialized)panel.stop()
+        panel.releaseViews()
         worker.execute{Engine.end()}
     }
     override fun onStartInput(attribute:EditorInfo,restarting:Boolean){
@@ -169,11 +174,13 @@ open class Keyboard:InputMethodService(){
         val numeric=(info.inputType and InputType.TYPE_MASK_CLASS) in 2..4
         mode=if(numeric)"numbers" else "keys"
         selected=info.initialSelStart>=0 && info.initialSelEnd!=info.initialSelStart
-        zh=!secure && ready() && prefs.getBoolean("defaultZh",prefs.getBoolean("zh",true)) &&
+        val available=!secure && ready()
+        zh=available && prefs.getBoolean("defaultZh",prefs.getBoolean("zh",true)) &&
             info.inputType and InputType.TYPE_MASK_VARIATION !in listOf(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,InputType.TYPE_TEXT_VARIATION_URI)
-        nine=!secure && ready() && prefs.getBoolean("nine",false)
+        nine=available && prefs.getBoolean("nine",false)
+        // Build the keys before dispatching native work on slow devices.
         panel.drawBoard()
-        if(!secure && ready())openSchema(nine)
+        if(available)openSchema(nine)
     }
     // Schema activation is serialized with input. A focus change invalidates the callback and the queue.
     private fun openSchema(requestNine:Boolean){
@@ -197,18 +204,11 @@ open class Keyboard:InputMethodService(){
                     }else{zh=false;notice("雾凇启动失败，请检查资源")}
                 }
                 waiting=false
-                panel.drawBoard()
+                // Only a fallback changes the layout. Keep current key and toolbar touches alive.
+                if(!ok)panel.drawBoard()
                 drain()
             }
         }
-    }
-    fun switchLayout()=enqueue{
-        if(secure || !zh || !engine || frame.raw.isNotEmpty())return@enqueue
-        nine=!nine
-        prefs.edit().putBoolean("nine",nine).apply()
-        shift.clear()
-        change("keys")
-        openSchema(nine)
     }
     private fun applyChoice(choice:Pair<String,List<NinePick>>?){
         if(choice!=null)request(-5,refine=choice.first,picks=choice.second)

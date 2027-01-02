@@ -133,7 +133,7 @@ internal class KeyPreview(ctx:Context,private val ui:SettingsUI):View(ctx){
             for(i in 0..2){
                 text(listOf("！","？","、")[i],9f,14.25f+keyH/2+i*(keyH+1.55f),4.6f,ui.ink)
                 for(j in 0..2)key(17.25f+j*22.25f,21.2f,i,NineKey.keys[i*3+j])
-                key(84f,14.65f,i,listOf("","@","全键")[i],if(i==0)R.drawable.ic_del else 0,true)
+                key(84f,14.65f,i,listOf("","@","：")[i],if(i==0)R.drawable.ic_del else 0,true)
             }
         }else{
             listOf("qwertyuiop","asdfghjkl","zxcvbnm").forEachIndexed{i,line->

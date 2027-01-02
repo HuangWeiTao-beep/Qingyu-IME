@@ -107,7 +107,12 @@ class NativeTest{
                 Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             }
         }
-        ime.onStartInputView(info,false);waitForEngine()
+        ime.onStartInputView(info,false)
+        val box=(root as android.view.ViewGroup).getChildAt(0) as android.view.ViewGroup
+        val row=box.getChildAt(1)
+        assertNotNull(row)
+        waitForEngine()
+        assertSame(row,box.getChildAt(1))
         assertTrue(ime.zh && ime.engine)
         picture(root,"zh-board")
         "shan".forEach(ime::key)
@@ -189,11 +194,40 @@ class NativeTest{
             assertNotNull("Missing key $label",key)
             assertTrue(key!!.performClick())
         }
+        fun selectLayout(nine:Boolean){
+            assertFalse(visible(root).any{it.text.toString() in listOf("九键","全键")})
+            tap("⚙")
+            val intent=Shadows.shadowOf(ctx).nextStartedActivity
+            assertEquals(Settings::class.java.name,intent.component?.className)
+            ime.onFinishInputView(true)
+            waitForEngine()
+            val activity=Robolectric.buildActivity(Settings::class.java,intent).setup()
+            try{
+                fun click(label:String){
+                    val v=activity.get().window.decorView
+                    val matches=ArrayList<android.view.View>()
+                    v.findViewsWithText(matches,label,android.view.View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+                    val item=matches.single{it.isClickable && it.contentDescription==label}
+                    assertTrue(item.performClick())
+                    waitForEngine()
+                }
+                click("键盘与输入")
+                click(if(nine)"九键拼音" else "全键拼音")
+                assertEquals(nine,ime.prefs.getBoolean("nine",!nine))
+            }finally{activity.pause().stop().destroy()}
+            ime.onStartInputView(info,false)
+            waitForEngine()
+            assertTrue(ime.zh && ime.engine)
+            assertEquals(nine,ime.nine)
+            assertFalse(visible(root).any{it.text.toString() in listOf("九键","全键")})
+        }
         // Simulate an upgrade from build 8. No re-import and no loss of terms.
         assertTrue(File(ctx.base,"user/build/t9.prism.bin").delete())
-        tap("九键");waitForEngine()
+        selectLayout(true)
         assertTrue(ime.nine && Engine.nineReady(ctx))
         picture(root,"nine")
+        tap("：")
+        assertEquals(prefix+"：",ime.result)
         tap("123");tap("0");tap("ABC");waitForEngine()
         assertTrue(ime.nine && ime.zh && ime.mode=="keys")
         assertTrue(ime.result.endsWith("0"))
@@ -324,11 +358,18 @@ class NativeTest{
         assertTrue(ime.result.endsWith("bug好"))
         slideKey("GHI",listOf(0),up=24)
         assertTrue(ime.result.endsWith("bug好4"))
-        tap("全键");waitForEngine()
+        selectLayout(false)
         assertFalse(ime.nine)
+        val previous=ime.result
+        ime.onStartInputView(info,false)
+        "nihao".forEach(ime::key)
         ime.onStartInputView(android.view.inputmethod.EditorInfo().apply{inputType=0x81},false)
-        assertFalse(ime.zh || ime.nine || visible(root).any{it.text.toString()=="九键"})
+        waitForEngine()
+        assertEquals(previous,ime.result)
+        assertFalse(ime.zh || ime.engine || ime.nine || visible(root).any{it.text.toString()=="九键"})
         service.destroy();waitForEngine()
         Engine.shutdown()
+        System.getProperty("qingyu.testRoot")?.let{measureStartup(File(it,"startup.csv"))}
+        System.getProperty("qingyu.audio")?.let{exerciseVoice(File(it))}
     }
 }

@@ -2,7 +2,7 @@
 
 Android 中英文输入法，支持雾凇全键和九键拼音、英文 QWERTY 和 TinyASR 离线听写。无广告，无需账号。
 
-**Android 10+ · ARM64**　[下载 v0.1.5-preview2.1 测试版 APK](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/download/v0.1.5-preview2.1/Qingyu-0.1.5-preview2.1-arm64.apk) · [更新说明](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/tag/v0.1.5-preview2.1) · [SHA-256](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/download/v0.1.5-preview2.1/SHA256SUMS.txt)
+**Android 10+ · ARM64**　[下载 v0.1.5-preview3 测试版 APK](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/download/v0.1.5-preview3/Qingyu-0.1.5-preview3-arm64.apk) · [更新说明](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/tag/v0.1.5-preview3) · [SHA-256](https://github.com/HuangWeiTao-beep/Qingyu-IME/releases/download/v0.1.5-preview3/SHA256SUMS.txt)
 
 | 中文候选 | 深色键盘 | 颜文字 |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ Android 中英文输入法，支持雾凇全键和九键拼音、英文 QWERTY �
 | 操作 | 用法 |
 | --- | --- |
 | 拼音选词 | 空格选首词，点候选栏右侧箭头展开。选词前切到英文可保留原字母。 |
-| 切换九键 | 在中文键盘工具栏点「九键」，点右侧「全键」切回。首次从旧版启用九键需等待索引生成，无需重新导入。 |
+| 切换拼音布局 | 点键盘左上角的设置图标，进入「键盘与输入」，在「中文键盘」中选择「全键拼音」或「九键拼音」。返回输入框后生效。旧版首次启用九键时需等待索引生成，无需重新导入。 |
 | 九键拼音 | 输入 `64426`，可直接选「你好」，也可在左侧依次选 `ni`、`hao` 或逐个选字母。上滑输入数字，点「分词」分隔音节。 |
 | 九键滑选 | 按住字母键左右滑动，松手指定拼音字母。以 GHI 为例，左滑选 `g`，右滑选 `i`，滑回起点选 `h`。继续轻点 2、6 即可选「好」。下滑可取消。 |
 | 九键重选 | 点候选栏的拼音标签重选该段。刚从左侧选错时，按退格撤销这次选择。点「重输」清空当前拼音。 |

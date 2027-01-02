@@ -9,10 +9,10 @@ import org.json.JSONArray
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
-private const val LOAD=1
-private const val PCM=2
-private const val FINISH=3
-private const val RELEASE=4
+internal const val LOAD=1
+internal const val PCM=2
+internal const val FINISH=3
+internal const val RELEASE=4
 private const val ERROR=5
 private object Asr {
     init {System.loadLibrary("dictate")}
@@ -27,20 +27,24 @@ class VoiceService:Service(){
         val code=msg.what
         val en=msg.arg1==1
         val answer=msg.replyTo
-        val pcm=msg.data.getShortArray("pcm")
+        val pcm=msg.peekData()?.getShortArray("pcm")
         worker.execute {
+            if(code==RELEASE){
+                runCatching{Asr.free()}
+                return@execute
+            }
             val reply=Message.obtain(null,code).apply{arg2=pcm?.size?:0}
             try{
                 when(code){
                     LOAD->check(Asr.load(base.path+"/"+if(en)"en-ru-uk.tzf" else "zh.tzf",base.path+"/silero_vad.onnx",en))
                     PCM,FINISH->{
                         val json=checkNotNull(Asr.push(if(code==PCM)checkNotNull(pcm) else null)).decodeToString()
-                        reply.data=Bundle().apply{putString("events",json)}
+                        // Silent chunks still need the sample-count acknowledgement.
+                        if(json!="[]")reply.data=Bundle().apply{putString("events",json)}
                     }
-                    RELEASE->Asr.free()
                 }
             }catch(_:Throwable){reply.what=ERROR}
-            if(code!=RELEASE)runCatching{answer.send(reply)}
+            runCatching{answer.send(reply)}
         }
         true
     })
@@ -58,11 +62,11 @@ class Dictation(private val ctx:Context,private val english:Boolean,
     private val backlog=AtomicInteger()
     private val fixed=StringBuilder()
     private var provisional=""
-    private fun words(array:JSONArray,prefix:String):String{
+    private fun words(array:JSONArray,hasPrefix:Boolean):String{
         val result=StringBuilder()
         for(i in 0 until array.length()){
             val word=array.getJSONObject(i)
-            if((prefix.isNotEmpty()||result.isNotEmpty()) && !word.optBoolean("join",!english))result.append(' ')
+            if((hasPrefix||result.isNotEmpty()) && !word.optBoolean("join",!english))result.append(' ')
             result.append(word.getString("text"))
         }
         return result.toString()
@@ -74,11 +78,11 @@ class Dictation(private val ctx:Context,private val english:Boolean,
             when(e.getString("type")){
                 "commit","replace"->{
                     if(e.getString("type")=="replace")fixed.clear()
-                    fixed.append(words(e.getJSONArray("words"),fixed.toString()));provisional=""
+                    fixed.append(words(e.getJSONArray("words"),fixed.isNotEmpty()));provisional=""
                 }
                 "partial"->{
-                    val front=words(e.getJSONArray("open"),fixed.toString())
-                    provisional=front+words(e.getJSONArray("tail"),fixed.toString()+front)
+                    val front=words(e.getJSONArray("open"),fixed.isNotEmpty())
+                    provisional=front+words(e.getJSONArray("tail"),fixed.isNotEmpty() || front.isNotEmpty())
                 }
             }
         }
@@ -90,7 +94,7 @@ class Dictation(private val ctx:Context,private val english:Boolean,
                 LOAD->{mainThread.removeCallbacks(timeout);if(!stop)record() else close()}
                 PCM,FINISH->{
                     if(msg.what==PCM)backlog.addAndGet(-msg.arg2)
-                    acceptEvents(msg.data.getString("events","[]"),msg.what==FINISH)
+                    acceptEvents(msg.peekData()?.getString("events")?:"[]",msg.what==FINISH)
                 }
                 else->fail("语音引擎不可用")
             }
@@ -100,10 +104,11 @@ class Dictation(private val ctx:Context,private val english:Boolean,
     // Only FINISH finalizes an utterance. Streaming commits may still be replaced.
     internal fun acceptEvents(events:String,finished:Boolean){
         if(closed)return
-        update(events)
+        if(events!="[]")update(events) else if(!finished)return
         if(finished){
+            val result=fixed.toString()
             close()
-            show(if(fixed.isBlank())"未识别到语音" else "听写完成",fixed.toString(),true)
+            show(if(result.isBlank())"未识别到语音" else "听写完成",result,true)
         }else if(!stop)show("正在听写",fixed.toString()+provisional,false)
     }
     private fun send(code:Int,pcm:ShortArray?=null):Boolean{
@@ -133,6 +138,7 @@ class Dictation(private val ctx:Context,private val english:Boolean,
         send(RELEASE)
         if(bound)runCatching{ctx.unbindService(this)}
         bound=false;remote=null
+        fixed.clear();provisional=""
     }
     fun finish(){
         if(closed||stop)return
